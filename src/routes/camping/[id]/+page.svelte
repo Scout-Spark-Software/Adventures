@@ -236,7 +236,7 @@
     isDeleting = true;
     deleteError = null;
     try {
-      const res = await fetch(`/api/camping-sites/${data.campingSite.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/camping-sites/${data.campingSite.slug}`, { method: "DELETE" });
       if (!res.ok) {
         const err = await res.json();
         deleteError = err.message || "Failed to delete.";

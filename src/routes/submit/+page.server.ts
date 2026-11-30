@@ -106,7 +106,7 @@ export const actions: Actions = {
     }
 
     const hike = await response.json();
-    return { created: true, id: hike.id, entityType: "hike" };
+    return { created: true, id: hike.id, slug: hike.slug, entityType: "hike" };
   },
 
   submitCampingSite: async ({ request, locals, fetch }) => {
@@ -209,7 +209,12 @@ export const actions: Actions = {
     }
 
     const campingSite = await response.json();
-    return { created: true, id: campingSite.id, entityType: "camping_site" };
+    return {
+      created: true,
+      id: campingSite.id,
+      slug: campingSite.slug,
+      entityType: "camping_site",
+    };
   },
 
   submitBackpacking: async ({ request, locals, fetch }) => {
@@ -284,6 +289,6 @@ export const actions: Actions = {
     }
 
     const entry = await response.json();
-    return { created: true, id: entry.id, entityType: "backpacking" };
+    return { created: true, id: entry.id, slug: entry.slug, entityType: "backpacking" };
   },
 };

@@ -3,17 +3,21 @@
   import type { PageData } from "./$types";
   import { invalidateAll } from "$app/navigation";
 
-  function entityUrl(item: { entityType: string; entityId: string }) {
-    if (item.entityType === "hike") return `/hikes/${item.entityId}`;
-    if (item.entityType === "camping_site") return `/camping/${item.entityId}`;
-    if (item.entityType === "backpacking") return `/backpacking/${item.entityId}`;
+  function entityUrl(item: { entityType: string; entity?: { slug?: string } | null }) {
+    const slug = item.entity?.slug;
+    if (!slug) return null;
+    if (item.entityType === "hike") return `/hikes/${slug}`;
+    if (item.entityType === "camping_site") return `/camping/${slug}`;
+    if (item.entityType === "backpacking") return `/backpacking/${slug}`;
     return null;
   }
 
-  function apiUrl(item: { entityType: string; entityId: string }) {
-    if (item.entityType === "hike") return `/api/hikes/${item.entityId}`;
-    if (item.entityType === "camping_site") return `/api/camping-sites/${item.entityId}`;
-    if (item.entityType === "backpacking") return `/api/backpacking/${item.entityId}`;
+  function apiUrl(item: { entityType: string; entity?: { slug?: string } | null }) {
+    const slug = item.entity?.slug;
+    if (!slug) return null;
+    if (item.entityType === "hike") return `/api/hikes/${slug}`;
+    if (item.entityType === "camping_site") return `/api/camping-sites/${slug}`;
+    if (item.entityType === "backpacking") return `/api/backpacking/${slug}`;
     return null;
   }
 
@@ -41,13 +45,17 @@
     errors = errors;
   }
 
-  async function deleteItem(entityType: string, entityId: string, name: string) {
+  async function deleteItem(
+    item: { entityType: string; entityId: string; entity?: { slug?: string } | null },
+    name: string
+  ) {
+    const { entityType, entityId } = item;
     if (!confirm(`Permanently delete "${name}" and all its images? This cannot be undone.`)) return;
 
     const key = itemKey(entityType, entityId);
     if (processingItems.has(key)) return;
 
-    const endpoint = apiUrl({ entityType, entityId });
+    const endpoint = apiUrl(item);
     if (!endpoint) return;
 
     processingItems.add(key);
@@ -224,12 +232,7 @@
                 </button>
                 {#if data.userRole === "admin" && apiUrl(item)}
                   <button
-                    on:click={() =>
-                      deleteItem(
-                        item.entityType,
-                        item.entityId,
-                        item.entity?.name ?? item.entityId
-                      )}
+                    on:click={() => deleteItem(item, item.entity?.name ?? item.entityId)}
                     disabled={processingItems.has(key)}
                     class="inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-lg border border-white/10 text-stone-400 hover:text-red-300 hover:border-red-500/40 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     title="Delete permanently"

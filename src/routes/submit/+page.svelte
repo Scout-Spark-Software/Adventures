@@ -235,6 +235,7 @@
       return async ({ result }: any) => {
         if (result.type === "success" && result.data?.created) {
           const entityId = result.data.id;
+          const slug = result.data.slug;
 
           // Upload staged photos after entity is created
           if (stagedPhotos.length > 0) {
@@ -266,10 +267,10 @@
                 : "Your camping site has been submitted for review!";
           const path =
             entityType === "hike"
-              ? `/hikes/${entityId}`
+              ? `/hikes/${slug}`
               : entityType === "backpacking"
-                ? `/backpacking/${entityId}`
-                : `/camping/${entityId}`;
+                ? `/backpacking/${slug}`
+                : `/camping/${slug}`;
           setTimeout(() => goto(path), 2500);
         } else if (result.type === "failure") {
           loading = false;
