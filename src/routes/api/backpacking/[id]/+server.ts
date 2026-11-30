@@ -12,7 +12,7 @@ import {
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
-import { isPrivilegedUser } from "$lib/auth/helpers";
+import { canViewEntity } from "$lib/auth/helpers";
 import { deleteFile } from "$lib/storage/blob";
 import { getAttribution } from "$lib/server/attribution";
 import { generateUniqueSlug } from "$lib/server/slug";
@@ -96,7 +96,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Backpacking not found");
   }
 
-  if (!isPrivilegedUser(locals.user) && entry.status !== "approved") {
+  if (!canViewEntity(locals.user, entry)) {
     throw error(404, "Backpacking not found");
   }
 

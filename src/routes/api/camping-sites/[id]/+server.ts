@@ -12,7 +12,7 @@ import {
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
-import { isPrivilegedUser } from "$lib/auth/helpers";
+import { canViewEntity } from "$lib/auth/helpers";
 import { deleteFile } from "$lib/storage/blob";
 import { getAttribution } from "$lib/server/attribution";
 import { generateUniqueSlug } from "$lib/server/slug";
@@ -88,8 +88,8 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Camping site not found");
   }
 
-  // Only show approved camping sites to non-admins/moderators
-  if (!isPrivilegedUser(locals.user) && campingSite.status !== "approved") {
+  // Unapproved camping sites are visible only to admins and the submitter
+  if (!canViewEntity(locals.user, campingSite)) {
     throw error(404, "Camping site not found");
   }
 
