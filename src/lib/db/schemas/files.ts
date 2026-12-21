@@ -12,8 +12,13 @@ export const files = pgTable("files", {
   mimeType: text("mime_type"),
   uploadedBy: text("uploaded_by").notNull(),
   isBanner: boolean("is_banner").default(false).notNull(),
+  photoAttribution: text("photo_attribution"),
+  photoSourceUrl: text("photo_source_url"),
+  photoLicense: text("photo_license"),
+  photoLicenseUrl: text("photo_license_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export type File = typeof files.$inferSelect;
 export type NewFile = typeof files.$inferInsert;
+

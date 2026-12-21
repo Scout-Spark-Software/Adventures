@@ -1,6 +1,7 @@
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { requireAuth } from "$lib/auth/middleware";
+import { photoWorkflowEnabled } from "$lib/server/photo-moderation";
 import { uploadFile } from "$lib/storage/blob";
 import { sanitizeFilename } from "$lib/security";
 import { isValidUuid } from "$lib/utils/uuid";
@@ -21,7 +22,7 @@ export const POST: RequestHandler = async (event) => {
   const fileType = formData.get("file_type") as "image" | "document";
   const isBanner = formData.get("is_banner") === "true";
 
-  if (!file) {
+  if (!(file instanceof File)) {
     throw error(400, "File is required");
   }
 
@@ -54,6 +55,10 @@ export const POST: RequestHandler = async (event) => {
   if (!entityExists || (entityExists.status !== "approved" &&
       user.role !== "admin" && !(entityExists.status === "pending" && entityExists.createdBy === user.id))) {
     throw error(404, "Entity not found");
+  }
+
+  if (photoWorkflowEnabled() && fileType === "image" && user.role !== "admin") {
+    throw error(403, "Use the moderated photo contribution form for published listings");
   }
 
   // Enforce photo limit for images

@@ -50,6 +50,10 @@
   let files: {
     id: string;
     fileUrl: string;
+    photoAttribution?: string | null;
+    photoSourceUrl?: string | null;
+    photoLicense?: string | null;
+    photoLicenseUrl?: string | null;
     fileName: string;
     fileType: string;
     isBanner?: boolean;
@@ -784,6 +788,7 @@
           {:else if files.length > 0}
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
               {#each imageFiles as file, i (file.fileUrl)}
+                <div class="min-w-0">
                 <div class="aspect-square rounded-2xl overflow-hidden bg-gray-100 relative group">
                   <button
                     on:click={() => openLightbox(i)}
@@ -813,6 +818,14 @@
                       />
                     </button>
                   {/if}
+                </div>
+                {#if file.photoAttribution && file.photoSourceUrl && file.photoLicenseUrl}
+                  <p class="mt-1 text-xs text-gray-600 break-words">
+                    {file.photoAttribution} ·
+                    <a href={file.photoSourceUrl} target="_blank" rel="noopener noreferrer" class="underline">Source</a> ·
+                    <a href={file.photoLicenseUrl} target="_blank" rel="noopener noreferrer" class="underline">{file.photoLicense}</a>
+                  </p>
+                {/if}
                 </div>
               {/each}
               {#each nonImageFiles as file (file.fileUrl)}
@@ -883,6 +896,7 @@
                 entityType="backpacking"
                 entityId={data.backpacking.id}
                 fileType="image"
+                licensed={data.licensedPhotoWorkflow === true}
                 existingCount={imageFiles.length}
                 on:uploaded={handleImageUploaded}
               />
@@ -907,3 +921,4 @@
     on:flagged={handleLightboxFlagged}
   />
 {/if}
+

@@ -1,3 +1,4 @@
+import { updateAdminLocation } from "$lib/server/review-moderation";
 import { error, redirect } from "@sveltejs/kit";
 import type { PageServerLoad, Actions } from "./$types";
 import { db } from "$lib/db";
@@ -74,6 +75,9 @@ export const actions: Actions = {
       const latitudeStr = formData.get("latitude") as string;
       const longitudeStr = formData.get("longitude") as string;
 
+      if ((latitudeStr && !Number.isFinite(Number(latitudeStr))) || (longitudeStr && !Number.isFinite(Number(longitudeStr)))) {
+        return { success: false, error: "Invalid coordinates" };
+      }
       if (!city || !state) {
         return { success: false, error: "City and state are required" };
       }
@@ -87,41 +91,15 @@ export const actions: Actions = {
       }
 
       if (isAdmin) {
-        const addressId = entry.addressId;
-
-        if (addressId) {
-          await db
-            .update(addresses)
-            .set({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .where(eq(addresses.id, addressId));
-        } else {
-          const [newAddress] = await db
-            .insert(addresses)
-            .values({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .returning();
-
-          await db
-            .update(backpacking)
-            .set({ addressId: newAddress.id })
-            .where(eq(backpacking.id, entry.id));
+        try {
+          await updateAdminLocation("backpacking", entry.id, entry.updatedAt, JSON.stringify({
+            address: addressData, city, state, country, postalCode,
+            latitude: latitudeStr ? Number(latitudeStr) : null,
+            longitude: longitudeStr ? Number(longitudeStr) : null,
+          }), user.id);
+        } catch (cause) {
+          return { success: false, error: cause instanceof Error ? cause.message : "Location update failed; refresh and retry" };
         }
-
         return { success: true, message: "Location updated successfully!" };
       } else {
         const locationData = JSON.stringify({

@@ -1,3 +1,4 @@
+import { photoWorkflowEnabled } from "$lib/server/photo-moderation";
 import { getUserRole } from "$lib/auth";
 import { db } from "$lib/db";
 import { notes } from "$lib/db/schemas";
@@ -83,6 +84,7 @@ export async function loadDetailPage(params: {
 
   return {
     [returnKey]: entity,
+    licensedPhotoWorkflow: photoWorkflowEnabled(),
     address,
     userId: locals.userId || null,
     userRole,
@@ -90,3 +92,4 @@ export async function loadDetailPage(params: {
     ratingAggregate,
   };
 }
+

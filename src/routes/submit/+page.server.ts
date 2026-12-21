@@ -1,5 +1,6 @@
 import { fail } from "@sveltejs/kit";
 import type { PageServerLoad, Actions } from "./$types";
+import { photoWorkflowEnabled } from "$lib/server/photo-moderation";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
 import { addresses } from "$lib/db/schemas";
@@ -21,6 +22,7 @@ export const load: PageServerLoad = async (event) => {
   ]);
 
   return {
+    licensedPhotoWorkflow: photoWorkflowEnabled(),
     featureTypes,
     amenityTypes,
     facilityTypes,
@@ -287,3 +289,4 @@ export const actions: Actions = {
     return { created: true, id: entry.id, entityType: "backpacking" };
   },
 };
+

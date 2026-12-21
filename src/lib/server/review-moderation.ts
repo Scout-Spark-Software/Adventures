@@ -176,3 +176,35 @@ export async function reviewAlteration(id: string, status: ReviewStatus, reviewe
   return db.query.alterations.findFirst({ where: eq(alterations.id, id) });
 }
 
+
+/** Admin direct location edits use the same validation and copy-on-write rule as reviews.
+ * A shared address is never mutated in place. The listing, new address and audit commit together. */
+export async function updateAdminLocation(type: ListingType, id: string, observedUpdatedAt: Date,
+  raw: string, reviewer: string) {
+  let location;
+  try { location = parseLocationValue(raw); }
+  catch (cause) { throw error(400, cause instanceof Error ? cause.message : "Invalid location"); }
+  const addressId = crypto.randomUUID();
+  const result = await db.execute(sql`
+    WITH target AS MATERIALIZED (
+      SELECT id FROM ${tables[type]} WHERE id = ${id}
+        AND date_trunc('milliseconds', updated_at) = (${observedUpdatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      FOR UPDATE
+    ),
+    new_address AS (
+      INSERT INTO addresses(id, address, city, state, country, postal_code, latitude, longitude)
+      SELECT ${addressId}::uuid, ${location.address}, ${location.city}, ${location.state}, ${location.country},
+        ${location.postalCode}, ${location.latitude}::double precision, ${location.longitude}::double precision
+      FROM target RETURNING id
+    ),
+    changed AS (
+      UPDATE ${tables[type]} SET address_id = (SELECT id FROM new_address),
+        updated_at = GREATEST(now() AT TIME ZONE 'UTC', updated_at + interval '1 millisecond')
+      WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM new_address) RETURNING id
+    )
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${reviewer}, 'listing.location.update', ${type}, id, 'succeeded', '{}'::jsonb
+    FROM changed RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Listing changed; refresh and retry");
+}

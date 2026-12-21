@@ -7,7 +7,6 @@ import {
   ratingAggregates,
   files,
   councils,
-  moderationQueue,
   tripCompletions,
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
@@ -190,7 +189,7 @@ export const PUT: RequestHandler = async (event) => {
 
   updateData.slug = slug;
 
-  const [updated] = await db
+  const mutation = db
     .update(backpacking)
     .set(updateData)
     .where(
@@ -198,9 +197,15 @@ export const PUT: RequestHandler = async (event) => {
         ? eq(backpacking.id, entry.id)
         : and(eq(backpacking.id, entry.id), eq(backpacking.createdBy, user.id), eq(backpacking.status, "pending"))
     )
-    .returning();
-
-  if (!updated) throw error(409, "Listing changed; submit a moderated alteration instead");
+    .returning({ id: backpacking.id });
+  const result = await db.execute(sql`
+    WITH changed AS (${mutation})
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'listing.update', 'backpacking', id, 'succeeded', '{}'::jsonb
+    FROM changed RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Listing changed; submit a moderated alteration instead");
+  const updated = await db.query.backpacking.findFirst({ where: eq(backpacking.id, entry.id) });
   return json(updated);
 };
 
@@ -243,12 +248,18 @@ export const DELETE: RequestHandler = async (event) => {
     .from(tripCompletions)
     .where(eq(tripCompletions.backpackingId, entry.id));
 
-  await db.delete(backpacking).where(eq(backpacking.id, entry.id));
-  await db
-    .delete(moderationQueue)
-    .where(
-      and(eq(moderationQueue.entityType, "backpacking"), eq(moderationQueue.entityId, entry.id))
-    );
+  const deletion = await db.execute(sql`
+    WITH removed AS (
+      DELETE FROM ${backpacking} WHERE id = ${entry.id} RETURNING id
+    ), cleared_queue AS (
+      DELETE FROM moderation_queue WHERE entity_type = 'backpacking' AND entity_id IN (SELECT id FROM removed)
+    )
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'listing.delete', 'backpacking', id, 'succeeded', '{}'::jsonb
+    FROM removed RETURNING id
+  `);
+  if (!deletion.rows.length) throw error(409, "Listing already deleted");
+
 
   for (const u of affectedUsers) {
     try {

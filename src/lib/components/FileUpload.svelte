@@ -8,6 +8,9 @@
   export let entityId: string;
   export let fileType: "image" | "document" = "image";
   export let existingCount: number = 0;
+  export let licensed = false;
+  let evidence = { sourceUrl: "", license: "CC-BY-4.0", licenseEvidenceUrl: "", creator: "", rightsHolder: "", attribution: "", verifiedAt: "" };
+  $: requiresRights = licensed && fileType === "image";
 
   const MAX_PHOTOS = 6;
 
@@ -26,7 +29,7 @@
   function handleFileSelect(event: Event) {
     const input = event.target as HTMLInputElement;
     if (input.files) {
-      files = Array.from(input.files).slice(0, remaining);
+      files = Array.from(input.files).slice(0, requiresRights ? 1 : remaining);
       success = false;
       error = null;
     }
@@ -41,7 +44,7 @@
       fileType === "image"
         ? dropped.filter((f) => f.type.startsWith("image/"))
         : dropped.filter((f) => /\.(pdf|doc|docx)$/i.test(f.name));
-    files = accepted.slice(0, remaining);
+    files = accepted.slice(0, requiresRights ? 1 : remaining);
     success = false;
     error = null;
   }
@@ -66,7 +69,8 @@
         formData.append("entity_id", entityId);
         formData.append("file_type", fileType);
 
-        const response = await fetch("/api/upload", {
+        if (requiresRights) formData.append("evidence", JSON.stringify(evidence));
+        const response = await fetch(requiresRights ? "/api/licensed-photos" : "/api/upload", {
           method: "POST",
           body: formData,
         });
@@ -122,7 +126,7 @@
       </div>
       <input
         type="file"
-        multiple
+        multiple={!requiresRights}
         accept={fileType === "image" ? "image/*" : ".pdf,.doc,.docx"}
         disabled={uploading}
         bind:this={fileInput}
@@ -158,20 +162,37 @@
         {/each}
       </ul>
 
+      {#if requiresRights}
+        <div class="space-y-2 text-sm">
+          <p>Provide reuse-rights evidence for this photo. It will remain private until approved by a moderator.</p>
+          <label class="block">Original source URL<input class="block w-full rounded border-gray-300" type="url" bind:value={evidence.sourceUrl} placeholder="https://" /></label>
+          <label class="block">License<select class="block w-full rounded border-gray-300" bind:value={evidence.license}>
+            <option value="CC-BY-4.0">Creative Commons Attribution 4.0</option>
+            <option value="CC0-1.0">CC0 1.0</option>
+            <option value="public-domain">Public domain</option>
+          </select></label>
+          <label class="block">License evidence URL<input class="block w-full rounded border-gray-300" type="url" bind:value={evidence.licenseEvidenceUrl} placeholder="https://" /></label>
+          <label class="block">Creator<input class="block w-full rounded border-gray-300" bind:value={evidence.creator} maxlength="300" /></label>
+          <label class="block">Rights holder<input class="block w-full rounded border-gray-300" bind:value={evidence.rightsHolder} maxlength="300" /></label>
+          <label class="block">Attribution<input class="block w-full rounded border-gray-300" bind:value={evidence.attribution} maxlength="1000" /></label>
+          <label class="block">Date verified<input class="block w-full rounded border-gray-300" type="date" bind:value={evidence.verifiedAt} /></label>
+        </div>
+      {/if}
       <Button variant="primary" size="sm" loading={uploading} on:click={uploadFiles}>
         <svelte:fragment slot="icon-left">
           <Upload size={14} />
         </svelte:fragment>
-        {uploading ? "Uploading…" : `Upload ${files.length === 1 ? "photo" : "photos"}`}
+        {uploading ? "Uploading…" : requiresRights ? "Submit photo for review" : `Upload ${files.length === 1 ? "photo" : "photos"}`}
       </Button>
     </div>
   {/if}
 
   {#if success}
-    <Alert variant="success" message="Files uploaded successfully." />
+    <Alert variant="success" message={requiresRights ? "Photo submitted for human review." : "Files uploaded successfully."} />
   {/if}
 
   {#if error}
     <Alert variant="error" message={error} />
   {/if}
 </div>
+

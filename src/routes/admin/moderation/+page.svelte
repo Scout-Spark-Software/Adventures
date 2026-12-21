@@ -49,6 +49,26 @@
 
   export let data: PageData;
 
+  let rightsConfirmed: Record<string, boolean> = {};
+  let photoReasons: Record<string, string> = {};
+  let photoBusy = false;
+  let photoError = "";
+  async function reviewPhoto(id: string, status: "approved" | "rejected") {
+    if (photoBusy) return;
+    photoBusy = true;
+    photoError = "";
+    try {
+      const res = await fetch(`/api/licensed-photos/${id}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, confirmedRights: rightsConfirmed[id] === true, reason: photoReasons[id] ?? "" })
+      });
+      if (!res.ok) throw new Error((await res.json()).message ?? "Photo review failed");
+      await invalidateAll();
+    } catch (cause) {
+      photoError = cause instanceof Error ? cause.message : "Photo review failed";
+    } finally { photoBusy = false; }
+  }
+
   let processingItems = new Set<string>();
   let errors = new Map<string, string>();
 
@@ -191,6 +211,37 @@
         </p>
       </div>
     </div>
+
+    {#if data.photoWorkflowEnabled}
+      <section class="mb-8 space-y-4">
+        <h2 class="text-lg font-semibold text-stone-100">Licensed photos ({data.photos.length})</h2>
+        {#if photoError}<p role="alert" class="text-red-300">{photoError}</p>{/if}
+        {#each data.photos as photo (photo.id)}
+          <article class="bg-white/5 border border-white/10 rounded-xl p-5 space-y-3 text-stone-200">
+            <h3 class="font-semibold">{photo.targetName} · {photo.targetStatus ?? "missing"}</h3>
+            <img src={`/api/licensed-photos/${photo.id}/preview`} alt="Privately staged photo" loading="lazy" class="max-h-64 rounded object-contain" />
+            <dl class="text-sm space-y-1">
+              <dt class="font-semibold">Creator / rights holder</dt><dd>{photo.creator} / {photo.rightsHolder}</dd>
+              <dt class="font-semibold">License / verified date</dt><dd>{photo.license} · {photo.verifiedAt}</dd>
+              <dt class="font-semibold">Attribution</dt><dd>{photo.attribution}</dd>
+              <dt class="font-semibold">Evidence</dt>
+              <dd class="flex flex-wrap gap-3">
+                <a href={photo.sourceUrl} target="_blank" rel="noopener noreferrer" class="underline">Original source</a>
+                <a href={photo.licenseEvidenceUrl} target="_blank" rel="noopener noreferrer" class="underline">License evidence</a>
+              </dd>
+            </dl>
+            <label class="flex gap-2 items-start text-sm"><input type="checkbox" bind:checked={rightsConfirmed[photo.id]} /> I checked the original source, rights holder, license terms, and attribution; this image may be reused here.</label>
+            <button type="button" class="rounded bg-emerald-700 px-3 py-2 disabled:opacity-50" disabled={photoBusy || !rightsConfirmed[photo.id] || photo.targetStatus !== "approved"} on:click={() => reviewPhoto(photo.id, "approved")}>Approve photo</button>
+            <label class="block text-sm">Rejection reason
+              <input class="block w-full rounded text-gray-900" maxlength="1000" bind:value={photoReasons[photo.id]} placeholder="Explain why the photo cannot be used" />
+            </label>
+            <button type="button" class="rounded bg-red-800 px-3 py-2 disabled:opacity-50" disabled={photoBusy || !photoReasons[photo.id]?.trim()} on:click={() => reviewPhoto(photo.id, "rejected")}>Reject photo</button>
+          </article>
+        {:else}
+          <p class="text-sm text-stone-400">No photos awaiting review.</p>
+        {/each}
+      </section>
+    {/if}
 
     {#if data.queue && data.queue.length > 0}
       <div class="space-y-4">
@@ -408,6 +459,21 @@
         <p class="text-stone-600 text-sm mt-1">No items pending moderation.</p>
       </div>
     {/if}
+    <section class="mt-10">
+      <h2 class="text-lg font-semibold text-stone-100 mb-3">Recent moderation audit</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-stone-200 text-left">
+          <thead><tr><th class="p-2">Time</th><th class="p-2">Actor</th><th class="p-2">Action</th><th class="p-2">Target</th><th class="p-2">Outcome</th></tr></thead>
+          <tbody>
+            {#each data.audit as entry (entry.id)}
+              <tr class="border-t border-white/10"><td class="p-2 whitespace-nowrap">{new Date(entry.createdAt).toLocaleString()}</td><td class="p-2">{entry.actorKind}</td><td class="p-2">{entry.action}</td><td class="p-2 break-all">{entry.targetType}: {entry.targetId}</td><td class="p-2">{entry.outcome}</td></tr>
+            {:else}
+              <tr><td colspan="5" class="p-2 text-stone-400">No recorded activity yet.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 </div>
 

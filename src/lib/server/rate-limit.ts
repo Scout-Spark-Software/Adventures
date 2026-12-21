@@ -79,6 +79,10 @@ const DEFAULT_TIER: Tier = "write";
 export const ROUTE_TIERS: Record<string, Tier> = {
   // --- image tier: whole route, every method is file/image related ---
   "/api/upload": "image",
+  "/api/licensed-photos": "image",
+  "/api/licensed-photos/[id]": "privileged",
+  "/api/licensed-photos/[id]/preview": "privileged",
+  "/api/licensed-photos/[id]/image": "read",
   "/api/posts/cover": "image",
   "/api/files": "image",
   "/api/files/[id]": "image",
@@ -231,3 +235,4 @@ export async function checkRateLimit(event: RequestEvent, tier: Tier): Promise<R
     return { allowed: true };
   }
 }
+
