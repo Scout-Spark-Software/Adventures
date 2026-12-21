@@ -7,7 +7,6 @@ import {
   ratingAggregates,
   files,
   councils,
-  moderationQueue,
   tripCompletions,
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
@@ -41,6 +40,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
       status: campingSites.status,
       featured: campingSites.featured,
       createdBy: campingSites.createdBy,
+      researchedByAgent: sql<boolean>`EXISTS (SELECT 1 FROM ai_submissions p
+        WHERE p.status = 'approved' AND p.operation = 'create' AND p.entity_type = 'camping_site'
+          AND p.approved_entity_id = ${campingSites.id})`.as("researched_by_agent"),
       createdAt: campingSites.createdAt,
       councilId: campingSites.councilId,
       updatedAt: campingSites.updatedAt,
@@ -108,9 +110,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(campingSite.createdBy);
+  const attribution = campingSite.researchedByAgent
+    ? { displayName: "Adventure Spark · AI research reviewed by an administrator", unitLabel: null }
+    : await getAttribution(campingSite.createdBy);
+  const { createdBy: _createdBy, ...visible } = result;
   const resultWithAttribution = {
-    ...result,
+    ...visible,
     submitterName: attribution.displayName,
     submitterUnit: attribution.unitLabel,
   };
@@ -136,8 +141,8 @@ export const PUT: RequestHandler = async (event) => {
     throw error(404, "Camping site not found");
   }
 
-  // Only creator or admin can edit
-  if (campingSite.createdBy !== user.id && user.role !== "admin") {
+  // Members may only edit their own pending submissions.
+  if (user.role !== "admin" && (campingSite.createdBy !== user.id || campingSite.status !== "pending")) {
     throw error(403, "Not authorized to edit this camping site");
   }
 
@@ -179,12 +184,23 @@ export const PUT: RequestHandler = async (event) => {
   }
   updateData.slug = slug;
 
-  const [updatedCampingSite] = await db
+  const mutation = db
     .update(campingSites)
     .set(updateData)
-    .where(eq(campingSites.id, campingSite.id))
-    .returning();
-
+    .where(
+      user.role === "admin"
+        ? eq(campingSites.id, campingSite.id)
+        : and(eq(campingSites.id, campingSite.id), eq(campingSites.createdBy, user.id), eq(campingSites.status, "pending"))
+    )
+    .returning({ id: campingSites.id });
+  const result = await db.execute(sql`
+    WITH changed AS (${mutation})
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'listing.update', 'camping_site', id, 'succeeded', '{}'::jsonb
+    FROM changed RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Listing changed; submit a moderated alteration instead");
+  const updatedCampingSite = await db.query.campingSites.findFirst({ where: eq(campingSites.id, campingSite.id) });
   return json(updatedCampingSite);
 };
 
@@ -199,8 +215,8 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(404, "Camping site not found");
   }
 
-  // Only creator or admin can delete
-  if (campingSite.createdBy !== user.id && user.role !== "admin") {
+  // Permanent deletion is reserved for human administrators.
+  if (user.role !== "admin") {
     throw error(403, "Not authorized to delete this camping site");
   }
 
@@ -233,15 +249,18 @@ export const DELETE: RequestHandler = async (event) => {
     .from(tripCompletions)
     .where(eq(tripCompletions.campingSiteId, campingSite.id));
 
-  await db.delete(campingSites).where(eq(campingSites.id, campingSite.id));
-  await db
-    .delete(moderationQueue)
-    .where(
-      and(
-        eq(moderationQueue.entityType, "camping_site"),
-        eq(moderationQueue.entityId, campingSite.id)
-      )
-    );
+  const deletion = await db.execute(sql`
+    WITH removed AS (
+      DELETE FROM ${campingSites} WHERE id = ${campingSite.id} RETURNING id
+    ), cleared_queue AS (
+      DELETE FROM moderation_queue WHERE entity_type = 'camping_site' AND entity_id IN (SELECT id FROM removed)
+    )
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'listing.delete', 'camping_site', id, 'succeeded', '{}'::jsonb
+    FROM removed RETURNING id
+  `);
+  if (!deletion.rows.length) throw error(409, "Listing already deleted");
+
 
   for (const u of affectedUsers) {
     try {
@@ -256,3 +275,4 @@ export const DELETE: RequestHandler = async (event) => {
 
   return json({ success: true });
 };
+

@@ -1,8 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, backpacking, ratingAggregates } from "$lib/db/schemas";
-import { addToModerationQueue } from "$lib/moderation";
+import { addresses, backpacking, ratingAggregates, moderationQueue, auditEvents } from "$lib/db/schemas";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -185,7 +184,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   const [results, [{ total }]] = await Promise.all([finalQuery, countQuery.where(whereClause)]);
 
-  const response = { data: results, total };
+  const response = { data: privileged ? results : results.map(({ createdBy: _actor, ...listing }) => listing), total };
 
   if (featured === "true" && !privileged) {
     return json(response, {
@@ -263,9 +262,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const slug = await generateUniqueSlug(name, "backpacking");
 
-  const [newEntry] = await db
-    .insert(backpacking)
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db.insert(backpacking)
     .values({
+      id,
       name,
       description: description || null,
       addressId: addressId || null,
@@ -294,9 +295,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       status: "pending",
       createdBy: user.id,
     })
-    .returning();
-
-  await addToModerationQueue("backpacking", newEntry.id);
+    .returning(),
+    db.insert(moderationQueue).values({ entityType: "backpacking", entityId: id, status: "pending" }),
+    db.insert(auditEvents).values({
+      actorKind: "human", actorId: user.id, action: "listing.submit", targetType: "backpacking",
+      targetId: id, outcome: "succeeded", metadata: {},
+    }),
+  ]);
+  const [newEntry] = inserted;
 
   return json(newEntry, { status: 201 });
 };
+

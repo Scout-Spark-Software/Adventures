@@ -1,0 +1,88 @@
+import "./setup.mjs";
+import {submitLinkedPhoto} from "./src/lib/server/agents/linked-photo.ts";
+import {duplicateCandidates} from "./src/lib/server/agents/duplicates.ts";
+import {pg} from "./db.ts";
+import assert from "node:assert/strict";
+import {submitAgentProposal,rejectAgentProposal} from "./src/lib/server/agents/submissions.ts";
+import {approveAgentProposal} from "./src/lib/server/agents/approve-new-proposal.ts";
+import {getPublicFieldSources} from "./src/lib/server/agents/public-sources.ts";
+import {getReviewListing} from "./src/lib/server/review-moderation.ts";
+import {validateProposal,proposalHash,factualFields} from "./src/lib/server/agents/proposal.ts";
+const principal={kind:"agent",agentId:crypto.randomUUID(),credentialId:crypto.randomUUID(),scopes:["photos:submit","listings:submit","alterations:submit"]};
+await pg.query("INSERT INTO ai_agents(id,name,enabled,scopes,created_by) VALUES ($1,'tester',true,$2,'test-admin')",[principal.agentId,principal.scopes]);
+await pg.query("INSERT INTO ai_agent_tokens(id,agent_id,name,public_id,token_hash,environment,scopes,created_by,expires_at) VALUES ($1,$2,'test','fixture','fixture','test',$3,'admin',now()+interval '1 day')",[principal.credentialId,principal.agentId,principal.scopes]);
+function draft(entityType,fields,listing=null){
+ return {runId:"test",idempotencyKey:crypto.randomUUID(),operation:listing?"alter":"create",entityType,targetId:listing?.id??null,expectedUpdatedAt:listing?.updatedAt.toISOString()??null,fields,evidence:[{url:"https://example.org/test",organization:"Fixture",pageTitle:"Evidence",verifiedAt:"2020-01-01",excerpt:"Test only",fields:Object.keys(factualFields(fields))}]};
+}
+const submit=input=>submitAgentProposal(principal,"test",input);
+const approve=async (receipt,input)=>approveAgentProposal(receipt.id,"admin",await proposalHash(validateProposal(input)),true,true);
+const loc={city:"Test",state:"CA",postalCode:"12345",country:"US",address:"Test",latitude:0,longitude:0};
+for(const [kind,values] of Object.entries({hike:{dogFriendly:false,distance:0,distanceUnit:"miles",features:[]},camping_site:{petPolicy:"allowed",siteType:"public",firePolicy:"allowed",baseFee:0,amenities:{water:false,toilets:true}},backpacking:{numberOfDays:2,waypoints:[{lat:0,lng:0}]}})){
+ const input=draft(kind,{name:"Sample "+kind,location:loc,...values});
+ const receipt=await submit(input);
+ assert.equal((await submit(input)).replayed,true);
+ await assert.rejects(submit({...input,fields:{...input.fields,name:"Other"}}),{status:409});
+ await assert.rejects(approveAgentProposal(receipt.id,"admin",await proposalHash(validateProposal(input)),false,true),{status:400});
+ const matches=await duplicateCandidates({id:crypto.randomUUID(),entityType:kind,fields:{name:input.fields.name.toLowerCase()}});
+ assert.equal(matches[0].state,"AI draft");
+ const result=await approve(receipt,input);
+ await assert.rejects(approve(receipt,input),{status:409});
+ const evidence={sourceUrl:"https://example.org/photo",license:"CC0-1.0",licenseEvidenceUrl:"https://example.org/license",creator:"Test",rightsHolder:"Test",attribution:"Test",verifiedAt:"2020-01-01"};
+ let stages=0;
+ const photo=(credit)=>submitLinkedPhoto(principal,"test",receipt.id,"photo-"+kind,{...evidence,attribution:credit},new File(["fixture"],"test.webp"),async()=>{stages++;return {storageKey:"pending/"+crypto.randomUUID(),mimeType:"image/webp",fileSize:7,checksum:"fixture"}});
+ const accepted=await photo("Test");
+ assert.equal(accepted.status,"pending");
+ assert.equal((await photo("Test")).id,accepted.id);
+ await assert.rejects(photo("Other"),{status:409});
+ assert.equal(stages,1);
+ const current=()=>getReviewListing(kind,result.entityId);
+ const sources=await getPublicFieldSources(kind,result.entityId);
+ assert.deepEqual(sources[0].fields.sort(),input.evidence[0].fields.sort());
+ assert.equal((await getPublicFieldSources(kind,result.entityId,"2001-01-01T00:00:00.000Z")).length,0);
+ assert.equal("excerpt" in sources[0],false);
+ const candidates=await duplicateCandidates({id:crypto.randomUUID(),entityType:kind,fields:{name:"OTHER",location:loc}});
+ assert.equal(candidates[0].meters,0);
+ const byName=await duplicateCandidates({id:crypto.randomUUID(),entityType:kind,fields:{name:input.fields.name.toUpperCase()}});
+ assert.equal(byName[0].sameName,true);
+ if(kind==="camping_site"){
+   const patch=draft(kind,{amenities:{water:true}},await current());
+   await approve(await submit(patch),patch);
+   assert.deepEqual((await current()).amenities,{water:true,toilets:true});
+   const invalid=draft(kind,{amenities:{invalid:true}},await current());
+   await assert.rejects(approve(await submit(invalid),invalid),{status:409});
+ }
+ const edit=draft(kind,{description:"Changed"},await current());
+ const pending=await submit(edit);
+ const stale=draft(kind,{name:"Stale"},await current());
+ const old=await submit(stale);
+ await approve(pending,edit);
+ await assert.rejects(approve(old,stale),{status:409});
+ await rejectAgentProposal(old.id,"admin","Superseded");
+ assert.equal((await current()).description,"Changed");
+ const move=draft(kind,{location:{...loc,city:"New city"}},await current());
+ const change=await submit(move);
+ const original=(await current()).addressId;
+ await approve(change,move);
+ assert.notEqual((await current()).addressId,original);
+ const tampered=draft(kind,{location:{...loc,city:"Moved"}},await current());
+ const waiting=await submit(tampered);
+ await pg.query("UPDATE addresses SET city='Concurrent correction' WHERE id=$1",[(await current()).addressId]);
+ await assert.rejects(approve(waiting,tampered),{status:409});
+ const field=Object.keys(values)[0];
+ const update=draft(kind,{[field]:values[field]},await current());
+ await approve(await submit(update),update);
+ console.log(kind,"passed");
+}
+// Failure in the final audit insert must roll back the listing, mappings and decision.
+const broken=draft("hike",{name:"Rollback fixture"});
+const denied=await submit(broken);
+await pg.exec("ALTER TABLE audit_events ADD CONSTRAINT simulate_failure CHECK (action <> 'agent.proposal.approve') NOT VALID");
+await assert.rejects(approve(denied,broken),/Failed query|simulate_failure/);
+assert.equal((await pg.query("SELECT status FROM ai_submissions WHERE id=$1",[denied.id])).rows[0].status,"pending");
+assert.equal((await pg.query("SELECT id FROM hikes WHERE name='Rollback fixture'")).rows.length,0);
+assert.equal((await pg.query("SELECT id FROM listing_sources WHERE submission_id=$1",[denied.id])).rows.length,0);
+console.log("atomic rollback passed");
+await pg.exec("UPDATE ai_agent_tokens SET revoked_at = now()");
+await assert.rejects(submit(draft("hike",{name:"Denied"})),{status:403});
+console.log("revocation passed");
+await pg.close();

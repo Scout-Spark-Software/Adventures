@@ -1,9 +1,11 @@
+import { updateAdminLocation } from "$lib/server/review-moderation";
 import { error, redirect } from "@sveltejs/kit";
 import type { PageServerLoad, Actions } from "./$types";
 import { db } from "$lib/db";
 import { hikes, addresses } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
+import { canOpenListingEdit } from "$lib/server/listing-visibility";
 
 export const load: PageServerLoad = async (event) => {
   const user = requireAuth(event);
@@ -12,7 +14,7 @@ export const load: PageServerLoad = async (event) => {
     where: eq(hikes.slug, event.params.id),
   });
 
-  if (!hike) {
+  if (!hike || !canOpenListingEdit(hike, user)) {
     throw error(404, "Hike not found");
   }
 
@@ -74,6 +76,9 @@ export const actions: Actions = {
       const latitudeStr = formData.get("latitude") as string;
       const longitudeStr = formData.get("longitude") as string;
 
+      if ((latitudeStr && !Number.isFinite(Number(latitudeStr))) || (longitudeStr && !Number.isFinite(Number(longitudeStr)))) {
+        return { success: false, error: "Invalid coordinates" };
+      }
       if (!city || !state) {
         return { success: false, error: "City and state are required" };
       }
@@ -87,45 +92,15 @@ export const actions: Actions = {
       }
 
       if (isAdmin) {
-        // Admin updates address directly
-        const addressId = hike.addressId;
-
-        if (addressId) {
-          // Update existing address
-          await db
-            .update(addresses)
-            .set({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .where(eq(addresses.id, addressId));
-        } else {
-          // Create new address
-          const [newAddress] = await db
-            .insert(addresses)
-            .values({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .returning();
-
-          // Link to hike
-          await db
-            .update(hikes)
-            .set({ addressId: newAddress.id })
-            .where(eq(hikes.id, hike.id));
+        try {
+          await updateAdminLocation("hike", hike.id, hike.updatedAt, JSON.stringify({
+            address: addressData, city, state, country, postalCode,
+            latitude: latitudeStr ? Number(latitudeStr) : null,
+            longitude: longitudeStr ? Number(longitudeStr) : null,
+          }), user.id);
+        } catch (cause) {
+          return { success: false, error: cause instanceof Error ? cause.message : "Location update failed; refresh and retry" };
         }
-
         return { success: true, message: "Location updated successfully!" };
       } else {
         // Regular user submits alteration for location
@@ -231,3 +206,4 @@ export const actions: Actions = {
     }
   },
 };
+

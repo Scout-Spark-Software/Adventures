@@ -7,7 +7,6 @@ import {
   ratingAggregates,
   files,
   councils,
-  moderationQueue,
   tripCompletions,
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
@@ -43,6 +42,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
       status: hikes.status,
       featured: hikes.featured,
       createdBy: hikes.createdBy,
+      researchedByAgent: sql<boolean>`EXISTS (SELECT 1 FROM ai_submissions p
+        WHERE p.status = 'approved' AND p.operation = 'create' AND p.entity_type = 'hike'
+          AND p.approved_entity_id = ${hikes.id})`.as("researched_by_agent"),
       createdAt: hikes.createdAt,
       councilId: hikes.councilId,
       updatedAt: hikes.updatedAt,
@@ -110,9 +112,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(hike.createdBy);
+  const attribution = hike.researchedByAgent
+    ? { displayName: "Adventure Spark · AI research reviewed by an administrator", unitLabel: null }
+    : await getAttribution(hike.createdBy);
+  const { createdBy: _createdBy, ...visible } = result;
   const resultWithAttribution = {
-    ...result,
+    ...visible,
     submitterName: attribution.displayName,
     submitterUnit: attribution.unitLabel,
   };
@@ -138,8 +143,8 @@ export const PUT: RequestHandler = async (event) => {
     throw error(404, "Hike not found");
   }
 
-  // Only creator or admin can edit
-  if (hike.createdBy !== user.id && user.role !== "admin") {
+  // Members may only edit their own pending submissions.
+  if (user.role !== "admin" && (hike.createdBy !== user.id || hike.status !== "pending")) {
     throw error(403, "Not authorized to edit this hike");
   }
 
@@ -183,12 +188,23 @@ export const PUT: RequestHandler = async (event) => {
     }
   }
 
-  const [updatedHike] = await db
+  const mutation = db
     .update(hikes)
     .set(updateData)
-    .where(eq(hikes.id, hike.id))
-    .returning();
-
+    .where(
+      user.role === "admin"
+        ? eq(hikes.id, hike.id)
+        : and(eq(hikes.id, hike.id), eq(hikes.createdBy, user.id), eq(hikes.status, "pending"))
+    )
+    .returning({ id: hikes.id });
+  const result = await db.execute(sql`
+    WITH changed AS (${mutation})
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'listing.update', 'hike', id, 'succeeded', '{}'::jsonb
+    FROM changed RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Listing changed; submit a moderated alteration instead");
+  const updatedHike = await db.query.hikes.findFirst({ where: eq(hikes.id, hike.id) });
   return json(updatedHike);
 };
 
@@ -203,8 +219,8 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(404, "Hike not found");
   }
 
-  // Only creator or admin can delete
-  if (hike.createdBy !== user.id && user.role !== "admin") {
+  // Permanent deletion is reserved for human administrators.
+  if (user.role !== "admin") {
     throw error(403, "Not authorized to delete this hike");
   }
 
@@ -237,10 +253,18 @@ export const DELETE: RequestHandler = async (event) => {
     .from(tripCompletions)
     .where(eq(tripCompletions.hikeId, hike.id));
 
-  await db.delete(hikes).where(eq(hikes.id, hike.id));
-  await db
-    .delete(moderationQueue)
-    .where(and(eq(moderationQueue.entityType, "hike"), eq(moderationQueue.entityId, hike.id)));
+  const deletion = await db.execute(sql`
+    WITH removed AS (
+      DELETE FROM ${hikes} WHERE id = ${hike.id} RETURNING id
+    ), cleared_queue AS (
+      DELETE FROM moderation_queue WHERE entity_type = 'hike' AND entity_id IN (SELECT id FROM removed)
+    )
+    INSERT INTO audit_events(actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'listing.delete', 'hike', id, 'succeeded', '{}'::jsonb
+    FROM removed RETURNING id
+  `);
+  if (!deletion.rows.length) throw error(409, "Listing already deleted");
+
 
   for (const u of affectedUsers) {
     try {
@@ -255,3 +279,4 @@ export const DELETE: RequestHandler = async (event) => {
 
   return json({ success: true });
 };
+

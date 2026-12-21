@@ -1,8 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, campingSites, ratingAggregates } from "$lib/db/schemas";
-import { addToModerationQueue } from "$lib/moderation";
+import { addresses, campingSites, ratingAggregates, moderationQueue, auditEvents } from "$lib/db/schemas";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -193,7 +192,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   const [results, [{ total }]] = await Promise.all([finalQuery, countQuery.where(whereClause)]);
 
-  const response = { data: results, total };
+  const response = { data: privileged ? results : results.map(({ createdBy: _actor, ...listing }) => listing), total };
 
   if (featured === "true" && !privileged) {
     return json(response, {
@@ -262,9 +261,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const slug = await generateUniqueSlug(name, "camping_site");
 
-  const [newCampingSite] = await db
-    .insert(campingSites)
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db.insert(campingSites)
     .values({
+      id,
       name,
       slug,
       description: description || null,
@@ -285,10 +286,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       status: "pending",
       createdBy: user.id,
     })
-    .returning();
-
-  // Add to moderation queue
-  await addToModerationQueue("camping_site", newCampingSite.id);
+    .returning(),
+    db.insert(moderationQueue).values({ entityType: "camping_site", entityId: id, status: "pending" }),
+    db.insert(auditEvents).values({
+      actorKind: "human", actorId: user.id, action: "listing.submit", targetType: "camping_site",
+      targetId: id, outcome: "succeeded", metadata: {},
+    }),
+  ]);
+  const [newCampingSite] = inserted;
 
   return json(newCampingSite, { status: 201 });
 };
+

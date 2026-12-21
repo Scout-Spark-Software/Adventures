@@ -1,8 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, hikes, ratingAggregates } from "$lib/db/schemas";
-import { addToModerationQueue } from "$lib/moderation";
+import { addresses, hikes, ratingAggregates, moderationQueue, auditEvents } from "$lib/db/schemas";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -178,7 +177,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   const [results, [{ total }]] = await Promise.all([finalQuery, countQuery.where(whereClause)]);
 
-  const response = { data: results, total };
+  const response = { data: privileged ? results : results.map(({ createdBy: _actor, ...listing }) => listing), total };
 
   if (featured === "true" && !privileged) {
     return json(response, {
@@ -246,9 +245,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const slug = await generateUniqueSlug(name, "hike");
 
-  const [newHike] = await db
-    .insert(hikes)
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db.insert(hikes)
     .values({
+      id,
       name,
       description: description || null,
       addressId: addressId || null,
@@ -270,10 +271,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       status: "pending",
       createdBy: user.id,
     })
-    .returning();
-
-  // Add to moderation queue
-  await addToModerationQueue("hike", newHike.id);
+    .returning(),
+    db.insert(moderationQueue).values({ entityType: "hike", entityId: id, status: "pending" }),
+    db.insert(auditEvents).values({
+      actorKind: "human", actorId: user.id, action: "listing.submit", targetType: "hike",
+      targetId: id, outcome: "succeeded", metadata: {},
+    }),
+  ]);
+  const [newHike] = inserted;
 
   return json(newHike, { status: 201 });
 };
+

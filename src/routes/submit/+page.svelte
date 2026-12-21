@@ -29,7 +29,8 @@
   let successMessage = "";
 
   // Staged photos — selected but not yet uploaded
-  let stagedPhotos: Array<{ file: File; previewUrl: string; isBanner: boolean }> = [];
+  type Rights = { sourceUrl: string; license: string; licenseEvidenceUrl: string; creator: string; rightsHolder: string; attribution: string; verifiedAt: string };
+  let stagedPhotos: Array<{ file: File; previewUrl: string; isBanner: boolean; evidence: Rights }> = [];
 
   const MAX_PHOTOS = 6;
 
@@ -40,7 +41,7 @@
       const file = files[i];
       const previewUrl = URL.createObjectURL(file);
       const isBanner = stagedPhotos.length === 0 && i === 0;
-      stagedPhotos = [...stagedPhotos, { file, previewUrl, isBanner }];
+      stagedPhotos = [...stagedPhotos, { file, previewUrl, isBanner, evidence: { sourceUrl: "", license: "CC-BY-4.0", licenseEvidenceUrl: "", creator: "", rightsHolder: "", attribution: "", verifiedAt: "" } }];
     }
   }
 
@@ -236,6 +237,7 @@
         if (result.type === "success" && result.data?.created) {
           const entityId = result.data.id;
 
+          let photoFailures = 0;
           // Upload staged photos after entity is created
           if (stagedPhotos.length > 0) {
             uploadingPhotos = true;
@@ -246,8 +248,12 @@
                 fd.append("entity_type", entityType);
                 fd.append("entity_id", entityId);
                 fd.append("file_type", "image");
-                if (photo.isBanner) fd.append("is_banner", "true");
-                await fetch("/api/upload", { method: "POST", body: fd });
+                if (data.licensedPhotoWorkflow) fd.append("evidence", JSON.stringify(photo.evidence));
+                else if (photo.isBanner) fd.append("is_banner", "true");
+                try {
+                  const response = await fetch(data.licensedPhotoWorkflow ? "/api/licensed-photos" : "/api/upload", { method: "POST", body: fd });
+                  if (!response.ok) photoFailures++;
+                } catch { photoFailures++; }
               }
             } catch {
               submitError = "Some photos failed to upload, but your submission was saved.";
@@ -264,6 +270,7 @@
               : entityType === "backpacking"
                 ? "Your backpacking route has been submitted for review!"
                 : "Your camping site has been submitted for review!";
+          if (photoFailures) successMessage += ` ${photoFailures} photo(s) could not be submitted. Your listing was saved.`;
           const path =
             entityType === "hike"
               ? `/hikes/${entityId}`
@@ -601,8 +608,7 @@
           <div class="p-6 space-y-4">
             <h2 class="text-base font-semibold text-gray-900">Photos</h2>
             <p class="text-sm text-gray-500">
-              Add photos to help others find and recognize this trail. The starred photo will be
-              used as the banner image.
+              {data.licensedPhotoWorkflow ? "Photos require source and rights evidence and separate human review." : "Add photos to help others find and recognize this trail. The starred photo will be used as the banner image."}
             </p>
             <div>
               {#if stagedPhotos.length < MAX_PHOTOS}
@@ -640,6 +646,7 @@
                         class="w-full h-full object-cover"
                       />
                     </div>
+                    {#if !data.licensedPhotoWorkflow}
                     <button
                       type="button"
                       on:click={() => setStagedBanner(i)}
@@ -650,6 +657,7 @@
                     >
                       <Star size={14} />
                     </button>
+                    {/if}
                     <button
                       type="button"
                       on:click={() => removeStagedPhoto(i)}
@@ -658,12 +666,23 @@
                     >
                       <X size={14} />
                     </button>
-                    {#if photo.isBanner}
+                    {#if photo.isBanner && !data.licensedPhotoWorkflow}
                       <span
                         class="absolute bottom-1 left-1 text-xs bg-amber-400 text-white px-1.5 py-0.5 rounded font-medium"
                       >
                         Banner
                       </span>
+                    {/if}
+                  {#if data.licensedPhotoWorkflow}
+                      <div class="space-y-1 mt-2 text-xs">
+                        <label class="block">Source URL<input type="url" required class="w-full rounded" bind:value={photo.evidence.sourceUrl} /></label>
+                        <label class="block">License<select class="w-full rounded" bind:value={photo.evidence.license}><option value="CC-BY-4.0">CC BY 4.0</option><option value="CC0-1.0">CC0 1.0</option><option value="public-domain">Public domain</option></select></label>
+                        <label class="block">License evidence URL<input type="url" required class="w-full rounded" bind:value={photo.evidence.licenseEvidenceUrl} /></label>
+                        <label class="block">Creator<input required class="w-full rounded" maxlength="300" bind:value={photo.evidence.creator} /></label>
+                        <label class="block">Rights holder<input required class="w-full rounded" maxlength="300" bind:value={photo.evidence.rightsHolder} /></label>
+                        <label class="block">Attribution<input required class="w-full rounded" maxlength="1000" bind:value={photo.evidence.attribution} /></label>
+                        <label class="block">Date verified<input type="date" required class="w-full rounded" bind:value={photo.evidence.verifiedAt} /></label>
+                      </div>
                     {/if}
                   </div>
                 {/each}
@@ -1019,8 +1038,7 @@
           <div class="p-6 space-y-4">
             <h2 class="text-base font-semibold text-gray-900">Photos</h2>
             <p class="text-sm text-gray-500">
-              Add photos to help others find and recognize this route. The starred photo will be
-              used as the banner image.
+              {data.licensedPhotoWorkflow ? "Photos require source and rights evidence and separate human review." : "Add photos to help others find and recognize this route. The starred photo will be used as the banner image."}
             </p>
             <div>
               {#if stagedPhotos.length < MAX_PHOTOS}
@@ -1058,6 +1076,7 @@
                         class="w-full h-full object-cover"
                       />
                     </div>
+                    {#if !data.licensedPhotoWorkflow}
                     <button
                       type="button"
                       on:click={() => setStagedBanner(i)}
@@ -1068,6 +1087,7 @@
                     >
                       <Star size={14} />
                     </button>
+                    {/if}
                     <button
                       type="button"
                       on:click={() => removeStagedPhoto(i)}
@@ -1076,12 +1096,23 @@
                     >
                       <X size={14} />
                     </button>
-                    {#if photo.isBanner}
+                    {#if photo.isBanner && !data.licensedPhotoWorkflow}
                       <span
                         class="absolute bottom-1 left-1 text-xs bg-amber-400 text-white px-1.5 py-0.5 rounded font-medium"
                       >
                         Banner
                       </span>
+                    {/if}
+                  {#if data.licensedPhotoWorkflow}
+                      <div class="space-y-1 mt-2 text-xs">
+                        <label class="block">Source URL<input type="url" required class="w-full rounded" bind:value={photo.evidence.sourceUrl} /></label>
+                        <label class="block">License<select class="w-full rounded" bind:value={photo.evidence.license}><option value="CC-BY-4.0">CC BY 4.0</option><option value="CC0-1.0">CC0 1.0</option><option value="public-domain">Public domain</option></select></label>
+                        <label class="block">License evidence URL<input type="url" required class="w-full rounded" bind:value={photo.evidence.licenseEvidenceUrl} /></label>
+                        <label class="block">Creator<input required class="w-full rounded" maxlength="300" bind:value={photo.evidence.creator} /></label>
+                        <label class="block">Rights holder<input required class="w-full rounded" maxlength="300" bind:value={photo.evidence.rightsHolder} /></label>
+                        <label class="block">Attribution<input required class="w-full rounded" maxlength="1000" bind:value={photo.evidence.attribution} /></label>
+                        <label class="block">Date verified<input type="date" required class="w-full rounded" bind:value={photo.evidence.verifiedAt} /></label>
+                      </div>
                     {/if}
                   </div>
                 {/each}
@@ -1427,7 +1458,7 @@
           <div class="p-6 space-y-4">
             <h2 class="text-base font-semibold text-gray-900">Photos</h2>
             <p class="text-sm text-gray-500">
-              Add photos of the campsite. The starred photo will be used as the banner image.
+              {data.licensedPhotoWorkflow ? "Photos require source and rights evidence and separate human review." : "Add photos of the campsite. The starred photo will be used as the banner image."}
             </p>
             <div>
               {#if stagedPhotos.length < MAX_PHOTOS}
@@ -1465,6 +1496,7 @@
                         class="w-full h-full object-cover"
                       />
                     </div>
+                    {#if !data.licensedPhotoWorkflow}
                     <button
                       type="button"
                       on:click={() => setStagedBanner(i)}
@@ -1475,6 +1507,7 @@
                     >
                       <Star size={14} />
                     </button>
+                    {/if}
                     <button
                       type="button"
                       on:click={() => removeStagedPhoto(i)}
@@ -1483,12 +1516,23 @@
                     >
                       <X size={14} />
                     </button>
-                    {#if photo.isBanner}
+                    {#if photo.isBanner && !data.licensedPhotoWorkflow}
                       <span
                         class="absolute bottom-1 left-1 text-xs bg-amber-400 text-white px-1.5 py-0.5 rounded font-medium"
                       >
                         Banner
                       </span>
+                    {/if}
+                  {#if data.licensedPhotoWorkflow}
+                      <div class="space-y-1 mt-2 text-xs">
+                        <label class="block">Source URL<input type="url" required class="w-full rounded" bind:value={photo.evidence.sourceUrl} /></label>
+                        <label class="block">License<select class="w-full rounded" bind:value={photo.evidence.license}><option value="CC-BY-4.0">CC BY 4.0</option><option value="CC0-1.0">CC0 1.0</option><option value="public-domain">Public domain</option></select></label>
+                        <label class="block">License evidence URL<input type="url" required class="w-full rounded" bind:value={photo.evidence.licenseEvidenceUrl} /></label>
+                        <label class="block">Creator<input required class="w-full rounded" maxlength="300" bind:value={photo.evidence.creator} /></label>
+                        <label class="block">Rights holder<input required class="w-full rounded" maxlength="300" bind:value={photo.evidence.rightsHolder} /></label>
+                        <label class="block">Attribution<input required class="w-full rounded" maxlength="1000" bind:value={photo.evidence.attribution} /></label>
+                        <label class="block">Date verified<input type="date" required class="w-full rounded" bind:value={photo.evidence.verifiedAt} /></label>
+                      </div>
                     {/if}
                   </div>
                 {/each}
@@ -1554,3 +1598,4 @@
 {#if showSuccess}
   <SuccessAnimation message={successMessage} />
 {/if}
+
