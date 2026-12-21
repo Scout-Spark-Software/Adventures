@@ -1,114 +1,59 @@
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { db } from "$lib/db";
-import { alterations, hikes, campingSites, VALID_STATUSES } from "$lib/db/schemas";
-import { eq } from "drizzle-orm";
+import { alterations } from "$lib/db/schemas";
+import { eq, sql } from "drizzle-orm";
 import { requireAuth, requireModerator } from "$lib/auth/middleware";
-import { updateModerationStatus } from "$lib/moderation";
-import { isAllowedAlterationField } from "$lib/allowed-fields";
+import { isReviewStatus } from "$lib/server/alteration-values";
+import { reviewAlteration } from "$lib/server/review-moderation";
+import { isValidUuid } from "$lib/utils/uuid";
 
 export const GET: RequestHandler = async (event) => {
-  requireAuth(event);
+  const user = requireAuth(event);
+  if (!isValidUuid(event.params.id)) throw error(400, "Invalid alteration ID");
 
   const alteration = await db.query.alterations.findFirst({
     where: eq(alterations.id, event.params.id),
   });
 
-  if (!alteration) {
+  if (!alteration || (user.role !== "admin" && alteration.submittedBy !== user.id)) {
     throw error(404, "Alteration not found");
   }
 
-  return json(alteration);
+  return json(alteration, { headers: { "Cache-Control": "no-store" } });
 };
 
 export const PUT: RequestHandler = async (event) => {
   const user = requireModerator(event);
-
-  const body = await event.request.json();
-  const { status, apply } = body;
-
-  const allowedReviewStatuses = VALID_STATUSES.filter((s) => s !== "pending");
-  if (!status || !allowedReviewStatuses.includes(status)) {
-    throw error(400, 'status must be "approved" or "rejected"');
+  if (!isValidUuid(event.params.id)) throw error(400, "Invalid alteration ID");
+  const body = await event.request.json().catch(() => null);
+  if (!body || !isReviewStatus(body.status) || (body.apply !== undefined && body.apply !== true)) {
+    throw error(400, "Invalid review decision");
   }
-
-  if (apply !== undefined && apply !== true) {
-    throw error(400, "apply must be true if provided");
-  }
-
-  const alteration = await db.query.alterations.findFirst({
-    where: eq(alterations.id, event.params.id),
-  });
-
-  if (!alteration) {
-    throw error(404, "Alteration not found");
-  }
-
-  // If approving with apply, validate fieldName BEFORE persisting status changes
-  if (status === "approved" && apply) {
-    // Ensure exactly one foreign key is set
-    const hasHikeId = !!alteration.hikeId;
-    const hasCampingSiteId = !!alteration.campingSiteId;
-    if (hasHikeId === hasCampingSiteId) {
-      throw error(500, "Alteration has invalid foreign key configuration");
-    }
-
-    const entityType = hasHikeId ? "hike" : "campingSite";
-    if (!isAllowedAlterationField(alteration.fieldName, entityType as "hike" | "campingSite")) {
-      throw error(400, "Field not allowed for alteration");
-    }
-  }
-
-  // Update moderation status
-  await updateModerationStatus("alteration", alteration.id, status, user.id);
-
-  // Update alteration record
-  const [updatedAlteration] = await db
-    .update(alterations)
-    .set({
-      status,
-      reviewedBy: user.id,
-      reviewedAt: new Date(),
-    })
-    .where(eq(alterations.id, event.params.id))
-    .returning();
-
-  // Apply the approved alteration to the entity.
-  // isAllowedAlterationField() already validated fieldName above; we build an
-  // explicit update object — the field name is safe to use as a key here.
-  if (status === "approved" && apply) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const fieldUpdate: any = { [alteration.fieldName]: alteration.newValue, updatedAt: new Date() };
-    if (alteration.hikeId) {
-      await db.update(hikes).set(fieldUpdate).where(eq(hikes.id, alteration.hikeId));
-    } else if (alteration.campingSiteId) {
-      await db
-        .update(campingSites)
-        .set(fieldUpdate)
-        .where(eq(campingSites.id, alteration.campingSiteId));
-    }
-  }
-
-  return json(updatedAlteration);
+  // Approval always applies the proposed change, on both moderation endpoints.
+  const revised = await reviewAlteration(event.params.id, body.status, user.id);
+  return json(revised, { headers: { "Cache-Control": "no-store" } });
 };
 
 export const DELETE: RequestHandler = async (event) => {
   const user = requireAuth(event);
-
-  const alteration = await db.query.alterations.findFirst({
-    where: eq(alterations.id, event.params.id),
-  });
-
-  if (!alteration) {
-    throw error(404, "Alteration not found");
-  }
-
-  // Only creator or admin can delete
-  if (alteration.submittedBy !== user.id && user.role !== "admin") {
-    throw error(403, "Not authorized to delete this alteration");
-  }
-
-  await db.delete(alterations).where(eq(alterations.id, event.params.id));
-
+  if (!isValidUuid(event.params.id)) throw error(400, "Invalid alteration ID");
+  // Withdraw only pending proposals. Reviewed alteration history is preserved.
+  const result = await db.execute(sql`
+    WITH locked_queue AS MATERIALIZED (
+      SELECT id FROM moderation_queue
+      WHERE entity_type = 'alteration' AND entity_id = ${event.params.id} AND status = 'pending'
+      ORDER BY id FOR UPDATE
+    ),
+    removed AS (
+      DELETE FROM alterations WHERE id = ${event.params.id} AND status = 'pending'
+        AND (${user.role === "admin"} OR submitted_by = ${user.id})
+        AND EXISTS (SELECT 1 FROM locked_queue)
+      RETURNING id
+    )
+    DELETE FROM moderation_queue WHERE id IN (SELECT id FROM locked_queue)
+      AND EXISTS (SELECT 1 FROM removed) RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Alteration cannot be withdrawn");
   return json({ success: true });
 };

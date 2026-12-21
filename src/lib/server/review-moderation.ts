@@ -1,0 +1,112 @@
+import { error } from "@sveltejs/kit";
+import { eq, sql } from "drizzle-orm";
+import { db } from "$lib/db";
+import { alterations, hikes, campingSites, backpacking } from "$lib/db/schemas";
+import { generateUniqueSlug } from "$lib/server/slug";
+import {
+  getAlterationTarget,
+  isJsonAlterationField,
+  parseAlterationValue,
+  serializeAlterationValue,
+  type ListingType,
+  type ReviewStatus,
+  type ReviewType,
+} from "./alteration-values";
+
+const tables = { hike: hikes, camping_site: campingSites, backpacking } as const;
+
+export async function getReviewListing(type: ListingType, id: string) {
+  if (type === "hike") return db.query.hikes.findFirst({ where: eq(hikes.id, id) });
+  if (type === "camping_site") return db.query.campingSites.findFirst({ where: eq(campingSites.id, id) });
+  return db.query.backpacking.findFirst({ where: eq(backpacking.id, id) });
+}
+
+function queueLock(type: ReviewType, id: string) {
+  return sql`
+    SELECT id FROM moderation_queue
+    WHERE entity_type = ${type} AND entity_id = ${id} AND status = 'pending'
+    ORDER BY id FOR UPDATE
+  `;
+}
+
+/** Single PostgreSQL statement: a queue item is reviewed only if a pending entity changed.
+ * Lock queue before entity and compare current values; no interactive transaction required.
+ */
+export async function reviewListing(type: ListingType, id: string, status: ReviewStatus, reviewer: string, expectedUpdatedAt: string) {
+  const result = await db.execute(sql`
+    WITH locked_queue AS MATERIALIZED (${queueLock(type, id)}),
+    changed AS (
+      UPDATE ${tables[type]} SET status = ${status}, updated_at = now()
+      WHERE id = ${id} AND status = 'pending'
+        AND date_trunc('milliseconds', updated_at) = (${expectedUpdatedAt}::timestamptz AT TIME ZONE 'UTC')
+        AND EXISTS (SELECT 1 FROM locked_queue)
+      RETURNING id
+    )
+    UPDATE moderation_queue SET status = ${status}, reviewed_by = ${reviewer}, reviewed_at = now()
+    WHERE id IN (SELECT id FROM locked_queue) AND EXISTS (SELECT 1 FROM changed)
+    RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Submission is missing, already reviewed, or changed");
+}
+
+export async function reviewAlteration(id: string, status: ReviewStatus, reviewer: string) {
+  const alteration = await db.query.alterations.findFirst({ where: eq(alterations.id, id) });
+  if (!alteration) throw error(404, "Alteration not found");
+  if (alteration.status !== "pending") throw error(409, "Alteration has already been reviewed");
+
+  // Rejections can clear malformed legacy proposals rather than getting stuck.
+  let appliedCte = sql`SELECT id FROM locked_alteration`;
+  if (status === "approved") {
+    const target = getAlterationTarget(alteration);
+    if (!target) throw error(400, "Alteration must reference exactly one listing");
+    let value;
+    try {
+      value = parseAlterationValue(target.type, alteration.fieldName, alteration.newValue);
+    } catch (cause) {
+      throw error(400, cause instanceof Error ? cause.message : "Invalid alteration");
+    }
+    const listing = await getReviewListing(target.type, target.id);
+    if (!listing || listing.status !== "approved") throw error(409, "Target listing is not approved");
+    const current = (listing as unknown as Record<string, unknown>)[alteration.fieldName];
+    const snapshot = serializeAlterationValue(current);
+    if (snapshot !== alteration.oldValue && !(snapshot === null && alteration.oldValue === "")) {
+      throw error(409, "Listing field changed or legacy snapshot is ambiguous; request a new suggestion");
+    }
+    // All names originate from the entity-specific allowlist above; quote identifiers.
+    const column = sql.identifier(alteration.fieldName.replace(/[A-Z]/g, (letter) => "_" + letter.toLowerCase()));
+    const dbValue = isJsonAlterationField(alteration.fieldName) ? JSON.stringify(value) : value;
+    const oldDbValue = isJsonAlterationField(alteration.fieldName) && current != null
+      ? JSON.stringify(current)
+      : current;
+    const rename = alteration.fieldName === "name"
+      ? sql`, slug = ${await generateUniqueSlug(String(value), target.type, target.id)}`
+      : sql``;
+    appliedCte = sql`
+      UPDATE ${tables[target.type]}
+      SET ${column} = ${dbValue}, updated_at = now()${rename}
+      WHERE id = ${target.id} AND status = 'approved'
+        AND ${column} IS NOT DISTINCT FROM ${oldDbValue}
+        AND EXISTS (SELECT 1 FROM locked_alteration)
+      RETURNING id
+    `;
+  }
+  const result = await db.execute(sql`
+    WITH locked_queue AS MATERIALIZED (${queueLock("alteration", id)}),
+    locked_alteration AS MATERIALIZED (
+      SELECT id FROM alterations
+      WHERE id = ${id} AND status = 'pending' AND EXISTS (SELECT 1 FROM locked_queue)
+      FOR UPDATE
+    ),
+    applied AS (${appliedCte}),
+    reviewed AS (
+      UPDATE alterations SET status = ${status}, reviewed_by = ${reviewer}, reviewed_at = now()
+      WHERE id IN (SELECT id FROM locked_alteration) AND EXISTS (SELECT 1 FROM applied)
+      RETURNING id
+    )
+    UPDATE moderation_queue SET status = ${status}, reviewed_by = ${reviewer}, reviewed_at = now()
+    WHERE id IN (SELECT id FROM locked_queue) AND EXISTS (SELECT 1 FROM reviewed)
+    RETURNING id
+  `);
+  if (!result.rows.length) throw error(409, "Alteration is missing, already reviewed, or changed");
+  return db.query.alterations.findFirst({ where: eq(alterations.id, id) });
+}

@@ -4,6 +4,8 @@
 declare global {
   namespace App {
     interface Locals {
+      /** Set only by future machine-auth endpoints; never a human WorkOS session. */
+      agent?: import("$lib/server/agents/scopes").AgentPrincipal | null;
       user: {
         id: string;
         email: string;
@@ -28,3 +30,4 @@ declare global {
 }
 
 export {};
+

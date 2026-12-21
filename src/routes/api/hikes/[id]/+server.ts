@@ -138,8 +138,8 @@ export const PUT: RequestHandler = async (event) => {
     throw error(404, "Hike not found");
   }
 
-  // Only creator or admin can edit
-  if (hike.createdBy !== user.id && user.role !== "admin") {
+  // Members may only edit their own pending submissions.
+  if (user.role !== "admin" && (hike.createdBy !== user.id || hike.status !== "pending")) {
     throw error(403, "Not authorized to edit this hike");
   }
 
@@ -186,9 +186,14 @@ export const PUT: RequestHandler = async (event) => {
   const [updatedHike] = await db
     .update(hikes)
     .set(updateData)
-    .where(eq(hikes.id, hike.id))
+    .where(
+      user.role === "admin"
+        ? eq(hikes.id, hike.id)
+        : and(eq(hikes.id, hike.id), eq(hikes.createdBy, user.id), eq(hikes.status, "pending"))
+    )
     .returning();
 
+  if (!updatedHike) throw error(409, "Listing changed; submit a moderated alteration instead");
   return json(updatedHike);
 };
 
@@ -203,8 +208,8 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(404, "Hike not found");
   }
 
-  // Only creator or admin can delete
-  if (hike.createdBy !== user.id && user.role !== "admin") {
+  // Permanent deletion is reserved for human administrators.
+  if (user.role !== "admin") {
     throw error(403, "Not authorized to delete this hike");
   }
 
@@ -255,3 +260,4 @@ export const DELETE: RequestHandler = async (event) => {
 
   return json({ success: true });
 };
+

@@ -1,16 +1,16 @@
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { db } from "$lib/db";
-import { alterations } from "$lib/db/schemas";
-import { eq, and, desc } from "drizzle-orm";
+import { alterations, moderationQueue, VALID_STATUSES } from "$lib/db/schemas";
+import { eq, and, desc, or } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
 import { requireExactlyOneEntityRef } from "$lib/server/entity-refs";
-import { addToModerationQueue } from "$lib/moderation";
-import { isAllowedAlterationField } from "$lib/allowed-fields";
+import { parseAlterationValue, serializeAlterationValue } from "$lib/server/alteration-values";
+import { getReviewListing } from "$lib/server/review-moderation";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
 import { isValidUuid } from "$lib/utils/uuid";
 
-export const GET: RequestHandler = async ({ url }) => {
+export const GET: RequestHandler = async ({ url, locals }) => {
   const status = url.searchParams.get("status");
   const hikeId = url.searchParams.get("hike_id");
   const campingSiteId = url.searchParams.get("camping_site_id");
@@ -19,6 +19,18 @@ export const GET: RequestHandler = async ({ url }) => {
   const offset = parseOffset(url.searchParams.get("offset"));
 
   const conditions = [];
+  if (status && !VALID_STATUSES.includes(status as (typeof VALID_STATUSES)[number])) {
+    throw error(400, "Invalid status");
+  }
+  if ([hikeId, campingSiteId, backpackingId].some((id) => id !== null && !isValidUuid(id))) {
+    throw error(400, "Invalid listing ID");
+  }
+  const user = locals.agent ? null : locals.user;
+  if (user?.role !== "admin") {
+    conditions.push(user
+      ? or(eq(alterations.status, "approved"), eq(alterations.submittedBy, user.id))
+      : eq(alterations.status, "approved"));
+  }
 
   if (status) {
     conditions.push(eq(alterations.status, status as "pending" | "approved" | "rejected"));
@@ -43,14 +55,21 @@ export const GET: RequestHandler = async ({ url }) => {
     orderBy: [desc(alterations.createdAt)],
   });
 
-  return json(results, { headers: { "Cache-Control": "no-store" } });
+  const visible = results.map((item) => user?.role === "admin" || item.submittedBy === user?.id
+    ? item
+    : { id: item.id, hikeId: item.hikeId, campingSiteId: item.campingSiteId, backpackingId: item.backpackingId,
+        fieldName: item.fieldName, status: item.status, createdAt: item.createdAt });
+  return json(visible, { headers: { "Cache-Control": "no-store" } });
 };
 
-export const POST: RequestHandler = async ({ request, locals }) => {
-  const user = requireAuth({ locals } as any);
-
-  const body = await request.json();
-  const { hikeId, campingSiteId, backpackingId, fieldName, oldValue, newValue, reason } = body;
+export const POST: RequestHandler = async (event) => {
+  const user = requireAuth(event);
+  const body = await event.request.json().catch(() => null);
+  if (!body || typeof body !== "object") throw error(400, "Invalid request");
+  const { hikeId, campingSiteId, backpackingId, fieldName, newValue, reason } = body;
+  if (typeof fieldName !== "string" || (reason != null && (typeof reason !== "string" || reason.length > 2000))) {
+    throw error(400, "Invalid field or reason");
+  }
 
   if (!fieldName || newValue === undefined || newValue === null) {
     throw error(400, "fieldName and newValue are required");
@@ -64,40 +83,36 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     }
   );
 
-  if (hikeId && !isValidUuid(hikeId)) {
+  if (hikeId != null && (typeof hikeId !== "string" || !isValidUuid(hikeId))) {
     throw error(400, "hikeId must be a valid UUID");
   }
-  if (campingSiteId && !isValidUuid(campingSiteId)) {
+  if (campingSiteId != null && (typeof campingSiteId !== "string" || !isValidUuid(campingSiteId))) {
     throw error(400, "campingSiteId must be a valid UUID");
   }
-  if (backpackingId && !isValidUuid(backpackingId)) {
+  if (backpackingId != null && (typeof backpackingId !== "string" || !isValidUuid(backpackingId))) {
     throw error(400, "backpackingId must be a valid UUID");
   }
 
-  // Validate fieldName against entity-specific allowlist to prevent
-  // privilege escalation via fields like 'status', 'featured', 'createdBy'
-  const entityType = hikeId ? "hike" : backpackingId ? "backpacking" : "campingSite";
-  if (!isAllowedAlterationField(fieldName, entityType)) {
-    throw error(400, `Field "${fieldName}" is not allowed for ${entityType} alterations`);
-  }
+  const entityType = hikeId ? "hike" : backpackingId ? "backpacking" : "camping_site";
+  let parsed;
+  try { parsed = parseAlterationValue(entityType, fieldName, newValue); }
+  catch (cause) { throw error(400, cause instanceof Error ? cause.message : "Invalid alteration"); }
 
-  const [newAlteration] = await db
-    .insert(alterations)
-    .values({
-      hikeId: hikeId || null,
-      campingSiteId: campingSiteId || null,
-      backpackingId: backpackingId || null,
-      fieldName,
-      oldValue,
-      newValue,
-      reason,
-      status: "pending",
+  const listing = await getReviewListing(entityType, hikeId || campingSiteId || backpackingId);
+  if (!listing || listing.status !== "approved") throw error(404, "Approved listing not found");
+  const oldValue = serializeAlterationValue((listing as unknown as Record<string, unknown>)[fieldName]);
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db.insert(alterations).values({
+      id,
+      hikeId: hikeId || null, campingSiteId: campingSiteId || null, backpackingId: backpackingId || null,
+      fieldName, oldValue, newValue: serializeAlterationValue(parsed)!, reason, status: "pending",
       submittedBy: user.id,
-    })
-    .returning();
-
-  // Add to moderation queue
-  await addToModerationQueue("alteration", newAlteration.id);
+    }).returning(),
+    db.insert(moderationQueue).values({ entityType: "alteration", entityId: id, status: "pending" }),
+  ]);
+  const [newAlteration] = inserted;
 
   return json(newAlteration, { status: 201 });
 };
+

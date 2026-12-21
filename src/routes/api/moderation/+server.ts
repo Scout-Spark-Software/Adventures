@@ -12,17 +12,18 @@ import {
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { requireModerator } from "$lib/auth/middleware";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
+import { isReviewType, isReviewStatus } from "$lib/server/alteration-values";
+import { reviewListing, reviewAlteration } from "$lib/server/review-moderation";
+import { isValidUuid } from "$lib/utils/uuid";
 
-export const GET: RequestHandler = async ({ url, locals }) => {
-  await requireModerator({ locals } as any);
+export const GET: RequestHandler = async (event) => {
+  requireModerator(event);
+  const { url } = event;
 
   const status = url.searchParams.get("status") || "pending";
-  const entityType = url.searchParams.get("entity_type") as
-    | "hike"
-    | "camping_site"
-    | "backpacking"
-    | "alteration"
-    | null;
+  const entityType = url.searchParams.get("entity_type");
+  if (!VALID_STATUSES.includes(status as (typeof VALID_STATUSES)[number])) throw error(400, "Invalid status");
+  if (entityType !== null && !isReviewType(entityType)) throw error(400, "Invalid entity type");
   const limit = parseLimit(url.searchParams.get("limit"));
   const offset = parseOffset(url.searchParams.get("offset"));
 
@@ -84,57 +85,21 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   return json(enrichedItems, { headers: { "Cache-Control": "no-store" } });
 };
 
-export const PUT: RequestHandler = async ({ request, locals }) => {
-  await requireModerator({ locals } as any);
-
-  const user = locals.user!;
-
-  const body = await request.json();
-  const { entityType, entityId, status } = body;
-
-  if (!entityType || !entityId || !status) {
-    throw error(400, "entityType, entityId, and status are required");
+export const PUT: RequestHandler = async (event) => {
+  const user = requireModerator(event);
+  const body = await event.request.json().catch(() => null);
+  if (!body || !isReviewType(body.entityType) || !isReviewStatus(body.status) ||
+      typeof body.entityId !== "string" || !isValidUuid(body.entityId)) {
+    throw error(400, "Valid entityType, entityId and review status are required");
   }
-
-  const allowedReviewStatuses = VALID_STATUSES.filter((s) => s !== "pending");
-  if (!allowedReviewStatuses.includes(status)) {
-    throw error(400, 'status must be "approved" or "rejected"');
-  }
-
-  // Atomically update both the moderation queue and the entity status
-  const queueUpdate = db
-    .update(moderationQueue)
-    .set({
-      status,
-      reviewedBy: user.id,
-      reviewedAt: new Date(),
-    })
-    .where(and(eq(moderationQueue.entityType, entityType), eq(moderationQueue.entityId, entityId)));
-
-  let entityUpdate;
-  if (entityType === "hike") {
-    entityUpdate = db
-      .update(hikes)
-      .set({ status, updatedAt: new Date() })
-      .where(eq(hikes.id, entityId));
-  } else if (entityType === "camping_site") {
-    entityUpdate = db
-      .update(campingSites)
-      .set({ status, updatedAt: new Date() })
-      .where(eq(campingSites.id, entityId));
-  } else if (entityType === "backpacking") {
-    entityUpdate = db
-      .update(backpacking)
-      .set({ status, updatedAt: new Date() })
-      .where(eq(backpacking.id, entityId));
+  if (body.entityType === "alteration") {
+    await reviewAlteration(body.entityId, body.status, user.id);
   } else {
-    entityUpdate = db
-      .update(alterations)
-      .set({ status, reviewedBy: user.id, reviewedAt: new Date() })
-      .where(eq(alterations.id, entityId));
+    const version = body.expectedUpdatedAt;
+    if (typeof version !== "string" || !Number.isFinite(Date.parse(version))) {
+      throw error(400, "Listing version is required; refresh the moderation queue");
+    }
+    await reviewListing(body.entityType, body.entityId, body.status, user.id, new Date(version).toISOString());
   }
-
-  await db.batch([queueUpdate, entityUpdate]);
-
   return json({ success: true });
 };

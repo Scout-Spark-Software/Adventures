@@ -3,17 +3,21 @@
   import type { PageData } from "./$types";
   import { invalidateAll } from "$app/navigation";
 
-  function entityUrl(item: { entityType: string; entityId: string }) {
-    if (item.entityType === "hike") return `/hikes/${item.entityId}`;
-    if (item.entityType === "camping_site") return `/camping/${item.entityId}`;
-    if (item.entityType === "backpacking") return `/backpacking/${item.entityId}`;
+  function entityUrl(item: { entityType: string; entity?: { slug?: string } | null }) {
+    const slug = item.entity?.slug;
+    if (!slug) return null;
+    if (item.entityType === "hike") return `/hikes/${encodeURIComponent(slug)}`;
+    if (item.entityType === "camping_site") return `/camping/${encodeURIComponent(slug)}`;
+    if (item.entityType === "backpacking") return `/backpacking/${encodeURIComponent(slug)}`;
     return null;
   }
 
-  function apiUrl(item: { entityType: string; entityId: string }) {
-    if (item.entityType === "hike") return `/api/hikes/${item.entityId}`;
-    if (item.entityType === "camping_site") return `/api/camping-sites/${item.entityId}`;
-    if (item.entityType === "backpacking") return `/api/backpacking/${item.entityId}`;
+  function apiUrl(item: { entityType: string; entity?: { slug?: string } | null }) {
+    const slug = item.entity?.slug;
+    if (!slug) return null;
+    if (item.entityType === "hike") return `/api/hikes/${encodeURIComponent(slug)}`;
+    if (item.entityType === "camping_site") return `/api/camping-sites/${encodeURIComponent(slug)}`;
+    if (item.entityType === "backpacking") return `/api/backpacking/${encodeURIComponent(slug)}`;
     return null;
   }
 
@@ -41,13 +45,13 @@
     errors = errors;
   }
 
-  async function deleteItem(entityType: string, entityId: string, name: string) {
+  async function deleteItem(entityType: string, entityId: string, slug: string, name: string) {
     if (!confirm(`Permanently delete "${name}" and all its images? This cannot be undone.`)) return;
 
     const key = itemKey(entityType, entityId);
     if (processingItems.has(key)) return;
 
-    const endpoint = apiUrl({ entityType, entityId });
+    const endpoint = apiUrl({ entityType, entity: { slug } });
     if (!endpoint) return;
 
     processingItems.add(key);
@@ -80,7 +84,8 @@
   async function moderateItem(
     entityType: string,
     entityId: string,
-    status: "approved" | "rejected"
+    status: "approved" | "rejected",
+    expectedUpdatedAt?: string
   ) {
     const action = status === "approved" ? "approve" : "reject";
     if (!confirm(`Are you sure you want to ${action} this item?`)) return;
@@ -97,7 +102,7 @@
       const response = await fetch("/api/moderation", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ entityType, entityId, status }),
+        body: JSON.stringify({ entityType, entityId, status, expectedUpdatedAt }),
       });
 
       if (!response.ok) {
@@ -209,14 +214,14 @@
               <!-- Action buttons -->
               <div class="flex shrink-0 items-center gap-2">
                 <button
-                  on:click={() => moderateItem(item.entityType, item.entityId, "approved")}
+                  on:click={() => moderateItem(item.entityType, item.entityId, "approved", item.entity?.updatedAt)}
                   disabled={processingItems.has(key)}
                   class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-emerald-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {processingItems.has(key) ? "..." : "Approve"}
                 </button>
                 <button
-                  on:click={() => moderateItem(item.entityType, item.entityId, "rejected")}
+                  on:click={() => moderateItem(item.entityType, item.entityId, "rejected", item.entity?.updatedAt)}
                   disabled={processingItems.has(key)}
                   class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-red-950 bg-red-400 hover:bg-red-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
@@ -228,6 +233,7 @@
                       deleteItem(
                         item.entityType,
                         item.entityId,
+                        item.entity?.slug,
                         item.entity?.name ?? item.entityId
                       )}
                     disabled={processingItems.has(key)}
@@ -360,3 +366,4 @@
     background-size: 200px 200px;
   }
 </style>
+

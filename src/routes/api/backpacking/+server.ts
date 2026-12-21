@@ -1,8 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, backpacking, ratingAggregates } from "$lib/db/schemas";
-import { addToModerationQueue } from "$lib/moderation";
+import { addresses, backpacking, ratingAggregates, moderationQueue } from "$lib/db/schemas";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -263,9 +262,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const slug = await generateUniqueSlug(name, "backpacking");
 
-  const [newEntry] = await db
-    .insert(backpacking)
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db.insert(backpacking)
     .values({
+      id,
       name,
       description: description || null,
       addressId: addressId || null,
@@ -294,9 +295,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       status: "pending",
       createdBy: user.id,
     })
-    .returning();
-
-  await addToModerationQueue("backpacking", newEntry.id);
+    .returning(),
+    db.insert(moderationQueue).values({ entityType: "backpacking", entityId: id, status: "pending" }),
+  ]);
+  const [newEntry] = inserted;
 
   return json(newEntry, { status: 201 });
 };
+
