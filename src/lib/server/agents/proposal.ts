@@ -89,6 +89,17 @@ function normalizeField(type: ListingType, field: string, value: unknown, creati
     if ((field === "costPerNight" || field === "baseFee") && Math.abs(value * 100 - Math.round(value * 100)) > 1e-7) throw new Error("Fee must have at most two decimal places");
     return value;
   }
+  if (field === "amenities" || field === "facilities") {
+    const flags = Object.entries(object(value));
+    if (!flags.length || flags.length > 100) throw new Error("Expected verified camping attributes");
+    const result: Record<string, boolean> = {};
+    for (const [key, flag] of flags) {
+      if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,70}$/.test(key) || typeof flag !== "boolean")
+        throw new Error("Invalid camping attribute");
+      result[key] = flag;
+    }
+    return result;
+  }
   if (isJsonAlterationField(field)) {
     if (!Array.isArray(value)) throw new Error("Expected array: " + field);
     const parsed = parseAlterationValue(type, field, JSON.stringify(value));
@@ -105,8 +116,8 @@ export function factualFields(fields: ProposalFields): ProposalFields {
   const claims: ProposalFields = {};
   for (const [field, value] of Object.entries(fields)) {
     if (value === null) continue;
-    if (field === "location" && typeof value === "object" && !Array.isArray(value)) {
-      for (const [part, partValue] of Object.entries(value)) if (partValue !== null) claims["location." + part] = partValue;
+    if (["location", "amenities", "facilities"].includes(field) && typeof value === "object" && !Array.isArray(value)) {
+      for (const [part, partValue] of Object.entries(value)) if (partValue !== null) claims[field + "." + part] = partValue;
     } else claims[field] = value;
   }
   return claims;
@@ -144,6 +155,7 @@ export function validateProposal(input: unknown, now = new Date()): Proposal {
   for (const [field, value] of Object.entries(incoming)) fields[field] = normalizeField(root.entityType, field, value, creating);
   if (creating && (typeof fields.name !== "string" || !fields.name.trim())) throw new Error("Listing name is required");
   const claims = factualFields(fields);
+  if (Object.keys(claims).length > 200) throw new Error("Too many individual claims");
   if (!Object.keys(claims).length) throw new Error("Proposal requires at least one factual claim");
   const problems = validateFieldEvidence(Object.keys(claims), root.evidence, now);
   if (problems.length) throw new Error(problems.join("; "));

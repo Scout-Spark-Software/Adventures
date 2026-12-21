@@ -87,3 +87,13 @@ test("source history is not current after a changed listing version or value", (
   assert.equal(matchesCurrentProvenance(record, { listingVersion: "v2", value: false }), false);
   assert.equal(matchesCurrentProvenance(record, { listingVersion: "v1", value: true }), false);
 });
+
+test("campground amenity and facility claims require individual evidence, including false", () => {
+  const input = { ...base, entityType: "camping_site",
+    fields: { name: "Example camp", amenities: { water: false }, facilities: { tentSites: true } },
+    evidence: [{ ...base.evidence[0], fields: ["name", "amenities.water", "facilities.tentSites"] }] };
+  const draft = validateProposal(input, now);
+  assert.equal(factualFields(draft.fields)["amenities.water"], false);
+  assert.throws(() => validateProposal({ ...input, evidence: [{ ...input.evidence[0], fields: ["name", "amenities", "facilities"] }] }, now));
+  assert.throws(() => validateProposal({ ...input, fields: { ...input.fields, amenities: ["water"] } }, now));
+});

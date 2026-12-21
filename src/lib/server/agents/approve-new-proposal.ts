@@ -3,7 +3,7 @@ import { eq, sql, type SQL } from "drizzle-orm";
 import { db } from "$lib/db";
 import { aiSubmissions, hikes, campingSites, backpacking } from "$lib/db/schemas";
 import { generateUniqueSlug } from "../slug";
-import { materializationBlockers, proposalHash, validateProposal, type JsonValue } from "./proposal";
+import { materializationBlockers, proposalHash, validateProposal, type JsonValue, type Proposal } from "./proposal";
 import { planApprovedSources } from "./provenance";
 
 // Static column types; never use user strings as identifiers or SQL type names.
@@ -34,24 +34,27 @@ function parameter(value: JsonValue, type: string): SQL {
   return sql`${param}::${sql.raw(type)}`;
 }
 
-/** INTERNAL ONLY; Phase 4 will add the human-only authenticated review route.
- * Reviewer is the WorkOS moderator who materializes the listing (never an agent ID).
- * Do not invoke until PostgreSQL integration, UI source confirmation, and the
- * public attribution projection distinguishing agent research are verified. */
-export async function approveNewAgentProposal(id: string, reviewer: string, confirmedSources: boolean, confirmedDuplicateCheck: boolean) {
-  if (!confirmedSources || !confirmedDuplicateCheck) throw error(400, "Confirm sources and duplicate check");
+/** Only invoked from the WorkOS admin review action. Re-read the stored
+ * proposal and lock the exact snapshot shown to the reviewer. */
+export async function approveAgentProposal(id: string, reviewer: string, expectedHash: string,
+  confirmedSources: boolean, confirmedDuplicateCheck: boolean) {
+  if (!confirmedSources) throw error(400, "Check the supporting sources before approval");
   const stored = await db.query.aiSubmissions.findFirst({ where: eq(aiSubmissions.id, id) });
-  if (!stored || stored.status !== "pending" || stored.operation !== "create") throw error(409, "New listing proposal is not pending");
-  let proposal;
+  if (!stored || stored.status !== "pending" || stored.requestHash !== expectedHash) throw error(409, "Proposal changed or is no longer pending");
+  if (stored.operation === "create" && !confirmedDuplicateCheck) throw error(400, "Check for duplicates before approval");
+  let proposal: Proposal;
   try {
     proposal = validateProposal({ operation: stored.operation, entityType: stored.entityType,
+      targetId: stored.targetId, expectedUpdatedAt: stored.expectedUpdatedAt?.toISOString() ?? null,
       runId: stored.runId, idempotencyKey: stored.idempotencyKey, fields: stored.fields, evidence: stored.evidence });
   } catch { throw error(409, "Stored proposal is invalid"); }
   if (await proposalHash(proposal) !== stored.requestHash) throw error(409, "Stored proposal content changed");
   const blockers = materializationBlockers(proposal);
   if (blockers.length) throw error(409, "Missing required verified fields: " + blockers.join(", "));
-  const listingId = crypto.randomUUID();
-  const slug = await generateUniqueSlug(String(proposal.fields.name), proposal.entityType);
+  const listingId = proposal.targetId ?? crypto.randomUUID();
+  const slug = typeof proposal.fields.name === "string"
+    ? await generateUniqueSlug(proposal.fields.name, proposal.entityType, proposal.targetId ?? undefined)
+    : null;
   const sourcePlans = planApprovedSources(proposal);
   const sources = sourcePlans.map(({ claims: _claims, ...source }) => ({
     id: crypto.randomUUID(), ...source,
@@ -62,13 +65,74 @@ export async function approveNewAgentProposal(id: string, reviewer: string, conf
   const location = proposal.fields.location;
   const loc = location && typeof location === "object" && !Array.isArray(location) ? location : null;
   const addressId = loc && Object.values(loc).some(v => v !== null) ? crypto.randomUUID() : null;
+  const references: SQL[] = [];
+  for (const [field, tableName, key] of [
+    ["features", "feature_types", "name"], ["amenities", "amenity_types", "key"],
+    ["facilities", "facility_types", "key"],
+  ] as const) {
+    const input = proposal.fields[field];
+    if (!input || typeof input !== "object") continue;
+    const names = Array.isArray(input) ? input : Object.keys(input);
+    if (names.length) references.push(sql`AND NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(${JSON.stringify(names)}::jsonb) AS item(value)
+      WHERE NOT EXISTS (SELECT 1 FROM ${sql.identifier(tableName)} r
+        WHERE r.active AND r.${sql.identifier(key)} = item.value FOR SHARE)
+    )`);
+  }
+  const table = tables[proposal.entityType];
+  const version = sql`GREATEST(now() AT TIME ZONE 'UTC', updated_at + interval '1 millisecond')`;
+  let target = sql`SELECT id FROM locked`;
+  let change: SQL | undefined;
+  if (proposal.operation === "alter") {
+    const field = Object.keys(proposal.fields)[0];
+    const snapshot = stored.observedValue;
+    if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot) ||
+      snapshot.field !== field || !Object.hasOwn(snapshot, "value")) throw error(409, "Missing original field snapshot");
+    const predicate = sql`id = ${listingId} AND status = 'approved'
+      AND date_trunc('milliseconds', updated_at) = (${proposal.expectedUpdatedAt}::timestamptz AT TIME ZONE 'UTC')
+      AND EXISTS (SELECT 1 FROM locked)`;
+    if (field === "location") {
+      const old = snapshot.value;
+      if (!addressId || !old || typeof old !== "object" || Array.isArray(old) ||
+        !Object.hasOwn(old, "addressId") || !Object.hasOwn(old, "location")) throw error(409, "Missing original location");
+      target = sql`
+        SELECT id FROM ${table} WHERE ${predicate}
+          AND address_id IS NOT DISTINCT FROM ${old.addressId}::uuid
+          AND (address_id IS NULL OR EXISTS (
+            SELECT 1 FROM addresses a WHERE a.id = ${old.addressId}::uuid AND
+              jsonb_build_object('address', a.address, 'city', a.city, 'state', a.state, 'country', a.country,
+                'postalCode', a.postal_code, 'latitude', a.latitude, 'longitude', a.longitude)
+                = ${JSON.stringify(old.location)}::jsonb FOR SHARE
+          )) FOR UPDATE
+      `;
+      change = sql`UPDATE ${table} SET address_id = (SELECT id FROM new_address), updated_at = ${version}
+        WHERE id IN (SELECT id FROM target) AND EXISTS (SELECT 1 FROM new_address) RETURNING id, updated_at`;
+    } else {
+      const allowed: Record<string, string> = columns[proposal.entityType];
+      if (!Object.hasOwn(allowed, field)) throw error(400, "Unsupported alteration");
+      const column = sql.identifier(field.replace(/[A-Z]/g, c => "_" + c.toLowerCase()));
+      const rename = slug ? sql`, slug = ${slug}` : sql``;
+      const unit = ["distance", "duration", "elevation"].includes(field)
+        ? sql`AND ${sql.identifier(field + "_unit")} IS NOT NULL` : sql``;
+      const patch = parameter(proposal.fields[field], allowed[field]);
+      const flags = field === "amenities" || field === "facilities";
+      if (flags && snapshot.value !== null && (typeof snapshot.value !== "object" || Array.isArray(snapshot.value)))
+        throw error(409, "Legacy campground data requires manual review");
+      const next = flags
+        ? sql`COALESCE(${column}, '{}'::jsonb) || ${patch}` : patch;
+      change = sql`UPDATE ${table} SET ${column} = ${next},
+        updated_at = ${version}${rename}
+        WHERE ${predicate} AND ${column} IS NOT DISTINCT FROM ${parameter(snapshot.value, allowed[field])}
+        ${unit} RETURNING id, updated_at`;
+    }
+  }
   const addressCte = addressId && loc ? sql`
     new_address AS (
       INSERT INTO addresses(id, address, city, state, country, postal_code, latitude, longitude)
       SELECT ${addressId}::uuid, ${loc.address ?? null}::text, ${loc.city ?? null}::text, ${loc.state ?? null}::text,
         ${loc.country ?? null}::text, ${loc.postalCode ?? null}::text,
         ${loc.latitude ?? null}::double precision, ${loc.longitude ?? null}::double precision
-      FROM locked RETURNING id
+      FROM target RETURNING id
     ),
   ` : sql``;
   const entries = Object.entries(columns[proposal.entityType]);
@@ -79,15 +143,21 @@ export async function approveNewAgentProposal(id: string, reviewer: string, conf
   const result = await db.execute(sql`
     WITH locked AS MATERIALIZED (
       SELECT id FROM ai_submissions WHERE id = ${id} AND status = 'pending'
-        AND operation = 'create' AND request_hash = ${stored.requestHash}
+        AND operation = ${stored.operation} AND entity_type = ${stored.entityType}
+        AND target_id IS NOT DISTINCT FROM ${stored.targetId}::uuid
+        AND expected_updated_at IS NOT DISTINCT FROM ${stored.expectedUpdatedAt?.toISOString() ?? null}::timestamptz
+        AND observed_value IS NOT DISTINCT FROM ${stored.observedValue == null ? null : JSON.stringify(stored.observedValue)}::jsonb
+        AND request_hash = ${stored.requestHash}
         AND fields = ${JSON.stringify(stored.fields)}::jsonb AND evidence = ${JSON.stringify(stored.evidence)}::jsonb
+      ${sql.join(references, sql` `)}
       FOR UPDATE
     ),
+    target AS MATERIALIZED (${target}),
     ${addressCte}
     applied AS (
-      INSERT INTO ${tables[proposal.entityType]}(id, slug, address_id, status, created_by, ${fields})
+      ${change ?? sql`INSERT INTO ${table}(id, slug, address_id, status, created_by, ${fields})
       SELECT ${listingId}::uuid, ${slug}, ${addressId ? sql`(SELECT id FROM new_address)` : sql`NULL::uuid`},
-        'approved', ${reviewer}, ${values} FROM locked RETURNING id, updated_at
+        'approved', ${reviewer}, ${values} FROM locked RETURNING id, updated_at`}
     ),
     reviewed AS (
       UPDATE ai_submissions SET status = 'approved', reviewed_by = ${reviewer}, reviewed_at = now(),
@@ -116,6 +186,6 @@ export async function approveNewAgentProposal(id: string, reviewer: string, conf
          'sourceMappings', (SELECT count(*) FROM mapped))
     FROM reviewed CROSS JOIN applied RETURNING id
   `);
-  if (!result.rows.length) throw error(409, "Proposal already reviewed or changed");
+  if (!result.rows.length) throw error(409, "Proposal, listing or reference options changed. Refresh and check the latest values.");
   return { id, entityId: listingId, status: "approved" as const };
 }

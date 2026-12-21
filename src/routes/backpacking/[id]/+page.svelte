@@ -10,6 +10,7 @@
   import Card from "$lib/components/Card.svelte";
   import Tabs from "$lib/components/Tabs.svelte";
   import NotesSection from "$lib/components/NotesSection.svelte";
+  import ListingSources from "$lib/components/detail-pages/ListingSources.svelte";
   import DescriptionSection from "$lib/components/detail-pages/DescriptionSection.svelte";
   import EditButton from "$lib/components/EditButton.svelte";
   import LocationMap from "$lib/components/LocationMap.svelte";
@@ -487,6 +488,7 @@
         <div class="space-y-6">
           <!-- About -->
           <DescriptionSection description={data.backpacking.description} title="About This Route" />
+          <ListingSources sources={data.sources} />
 
           <!-- Quick Stats -->
           {#if quickStats.length > 0}

@@ -42,6 +42,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
       status: hikes.status,
       featured: hikes.featured,
       createdBy: hikes.createdBy,
+      researchedByAgent: sql<boolean>`EXISTS (SELECT 1 FROM ai_submissions p
+        WHERE p.status = 'approved' AND p.operation = 'create' AND p.entity_type = 'hike'
+          AND p.approved_entity_id = ${hikes.id})`.as("researched_by_agent"),
       createdAt: hikes.createdAt,
       councilId: hikes.councilId,
       updatedAt: hikes.updatedAt,
@@ -109,9 +112,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(hike.createdBy);
+  const attribution = hike.researchedByAgent
+    ? { displayName: "Adventure Spark · AI research reviewed by an administrator", unitLabel: null }
+    : await getAttribution(hike.createdBy);
+  const { createdBy: _createdBy, ...visible } = result;
   const resultWithAttribution = {
-    ...result,
+    ...visible,
     submitterName: attribution.displayName,
     submitterUnit: attribution.unitLabel,
   };

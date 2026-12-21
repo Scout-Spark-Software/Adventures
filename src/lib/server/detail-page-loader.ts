@@ -1,3 +1,4 @@
+import { getPublicFieldSources, type PublicFieldSource } from "./agents/public-sources";
 import { photoWorkflowEnabled } from "$lib/server/photo-moderation";
 import { getUserRole } from "$lib/auth";
 import { db } from "$lib/db";
@@ -7,6 +8,7 @@ import { and, count, eq } from "drizzle-orm";
 
 export interface DetailPageData {
   entity: any;
+  sources: PublicFieldSource[];
   address: any;
   userId: string | null;
   userRole: string;
@@ -84,6 +86,8 @@ export async function loadDetailPage(params: {
 
   return {
     [returnKey]: entity,
+    sources: entity.status === "approved" && entity.id && entity.updatedAt
+      ? await getPublicFieldSources(entityType, entity.id, entity.updatedAt) : [],
     licensedPhotoWorkflow: photoWorkflowEnabled(),
     address,
     userId: locals.userId || null,

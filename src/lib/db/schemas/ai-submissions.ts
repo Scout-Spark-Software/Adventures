@@ -32,6 +32,8 @@ export const aiSubmissions = pgTable("ai_submissions", {
 }, (t) => [
   foreignKey({ name: "ai_submissions_agent_token_fk", columns: [t.agentId, t.credentialId], foreignColumns: [aiAgentTokens.agentId, aiAgentTokens.id] }).onDelete("restrict"),
   check("ai_submissions_key_ck", sql.raw("idempotency_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$' AND run_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'")),
+  uniqueIndex("ai_submissions_photo_target_uq").on(t.id, t.agentId, t.entityType, t.approvedEntityId),
+  index("ai_submissions_approved_entity_idx").on(t.entityType, t.approvedEntityId),
   uniqueIndex("ai_submissions_agent_key_uq").on(t.agentId, t.idempotencyKey),
   index("ai_submissions_pending_idx").on(t.status, t.createdAt),
   index("ai_submissions_agent_run_idx").on(t.agentId, t.runId, t.createdAt),

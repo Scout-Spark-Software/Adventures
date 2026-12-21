@@ -45,7 +45,7 @@ CREATE TABLE photo_submissions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   entity_type file_entity_type NOT NULL, entity_id uuid NOT NULL,
   agent_id uuid REFERENCES ai_agents(id) ON DELETE RESTRICT,
-  submitted_by text NOT NULL, storage_key text NOT NULL UNIQUE, checksum text NOT NULL,
+  submitted_by text, submission_id uuid, idempotency_key text, request_hash text, storage_key text NOT NULL UNIQUE, checksum text NOT NULL,
   mime_type text NOT NULL, file_size integer NOT NULL, source_url text NOT NULL,
   license text NOT NULL, license_evidence_url text NOT NULL, creator text NOT NULL,
   rights_holder text NOT NULL, attribution text NOT NULL, verified_at text NOT NULL,
@@ -86,6 +86,18 @@ CREATE UNIQUE INDEX ai_submissions_agent_key_uq ON ai_submissions(agent_id, idem
 CREATE INDEX ai_submissions_pending_idx ON ai_submissions(status, created_at);
 CREATE INDEX ai_submissions_agent_run_idx ON ai_submissions(agent_id, run_id, created_at);
 CREATE INDEX ai_submissions_target_idx ON ai_submissions(entity_type, target_id);
+
+CREATE UNIQUE INDEX ai_submissions_photo_target_uq ON ai_submissions(id, agent_id, entity_type, approved_entity_id);
+CREATE INDEX ai_submissions_approved_entity_idx ON ai_submissions(entity_type, approved_entity_id);
+ALTER TABLE photo_submissions ADD CONSTRAINT photo_submissions_approved_target_fk
+  FOREIGN KEY (submission_id, agent_id, entity_type, entity_id)
+  REFERENCES ai_submissions(id, agent_id, entity_type, approved_entity_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT photo_submissions_identity_ck CHECK (
+    (agent_id IS NULL AND submitted_by IS NOT NULL AND submission_id IS NULL AND idempotency_key IS NULL AND request_hash IS NULL)
+    OR (agent_id IS NOT NULL AND submitted_by IS NULL AND submission_id IS NOT NULL AND idempotency_key IS NOT NULL
+      AND request_hash IS NOT NULL AND request_hash ~ '^[0-9a-f]{64}$')
+  );
+CREATE UNIQUE INDEX photo_submissions_agent_key_uq ON photo_submissions(agent_id, idempotency_key);
 
 CREATE TABLE listing_sources (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

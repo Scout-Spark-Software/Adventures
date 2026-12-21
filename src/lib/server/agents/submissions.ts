@@ -28,7 +28,7 @@ async function priorSubmission(agentId: string, key: string) {
   });
 }
 
-function eligiblePrincipal(principal: AgentPrincipal, environment: AgentEnvironment, scope: AgentScope) {
+export function eligiblePrincipal(principal: AgentPrincipal, environment: AgentEnvironment, scope: AgentScope) {
   return sql`
     SELECT a.id FROM ai_agents a
     JOIN ai_agent_tokens t ON t.agent_id = a.id
@@ -136,7 +136,7 @@ export async function getAgentSubmission(principal: AgentPrincipal, id: string) 
   return row;
 }
 
-/** Internal human-only review operation; future routes must require an authenticated
+/** Internal human-only review operation. The admin action requires an authenticated
  * WorkOS administrator and CSRF protection. Never accept a reviewer ID from a request body. */
 export async function rejectAgentProposal(id: string, reviewer: string, reason: string) {
   if (!reason.trim() || reason.length > 1000) throw error(400, "Rejection reason required");

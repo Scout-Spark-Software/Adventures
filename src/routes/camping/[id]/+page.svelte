@@ -9,6 +9,7 @@
   import Badge from "$lib/components/Badge.svelte";
   import Tabs from "$lib/components/Tabs.svelte";
   import NotesSection from "$lib/components/NotesSection.svelte";
+  import ListingSources from "$lib/components/detail-pages/ListingSources.svelte";
   import DescriptionSection from "$lib/components/detail-pages/DescriptionSection.svelte";
   import CampingAmenities from "$lib/components/camping/CampingAmenities.svelte";
   import CampingFacilities from "$lib/components/camping/CampingFacilities.svelte";
@@ -477,6 +478,7 @@
       {#if activeTab === "details"}
         <div class="space-y-6">
           <DescriptionSection description={data.campingSite.description} title="About This Site" />
+          <ListingSources sources={data.sources} />
           <CampingAmenities amenities={data.campingSite.amenities} />
           <CampingFacilities facilities={data.campingSite.facilities} />
           <CampingCost

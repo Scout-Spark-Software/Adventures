@@ -212,6 +212,17 @@
       </div>
     </div>
 
+    {#if data.research.length}
+      <section class="mb-8 text-stone-200">
+        <h2 class="mb-3 text-lg font-semibold">AI research awaiting review</h2>
+        {#each data.research as item (item.id)}
+          <a class="block rounded-lg border border-white/10 p-4 mb-2 hover:bg-white/10" href={`/admin/moderation/research/${item.id}`}>
+            <span class="text-amber-300 underline">{item.name ?? "Proposed edit"}</span>
+            <span class="text-sm"> · {item.entityType.replace("_", " ")} · Run {item.runId}</span>
+          </a>
+        {/each}
+      </section>
+    {/if}
     {#if data.photoWorkflowEnabled}
       <section class="mb-8 space-y-4">
         <h2 class="text-lg font-semibold text-stone-100">Licensed photos ({data.photos.length})</h2>
@@ -455,8 +466,8 @@
         >
           <CircleAlert size={28} class="text-emerald-500/50" />
         </div>
-        <p class="text-stone-400 text-lg font-medium">Queue is empty</p>
-        <p class="text-stone-600 text-sm mt-1">No items pending moderation.</p>
+        <p class="text-stone-400 text-lg font-medium">No listing or member edits pending</p>
+        <p class="text-stone-600 text-sm mt-1"></p>
       </div>
     {/if}
     <section class="mt-10">

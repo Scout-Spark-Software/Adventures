@@ -10,6 +10,7 @@
   import Card from "$lib/components/Card.svelte";
   import Tabs from "$lib/components/Tabs.svelte";
   import NotesSection from "$lib/components/NotesSection.svelte";
+  import ListingSources from "$lib/components/detail-pages/ListingSources.svelte";
   import DescriptionSection from "$lib/components/detail-pages/DescriptionSection.svelte";
   import HikeFeatures from "$lib/components/hikes/HikeFeatures.svelte";
   import EditButton from "$lib/components/EditButton.svelte";
@@ -470,6 +471,7 @@
         <div class="space-y-6">
           <!-- About -->
           <DescriptionSection description={data.hike.description} title="About This Trail" />
+          <ListingSources sources={data.sources} />
 
           <!-- Features as badges inside the about card if no description, otherwise standalone -->
           <HikeFeatures features={data.hike.features} />

@@ -184,7 +184,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   const [results, [{ total }]] = await Promise.all([finalQuery, countQuery.where(whereClause)]);
 
-  const response = { data: results, total };
+  const response = { data: privileged ? results : results.map(({ createdBy: _actor, ...listing }) => listing), total };
 
   if (featured === "true" && !privileged) {
     return json(response, {

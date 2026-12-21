@@ -130,3 +130,10 @@ export async function readLicensedPhoto(id: string, admin: boolean) {
     headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
   });
 }
+
+/** Agent photos always pass through the same decoder and staging bucket as member photos. */
+export async function stageAgentPhoto(file: File, evidence: PhotoEvidence, decoder: PhotoDecoder) {
+  requireEnabled();
+  if (!decoder) throw error(503, "Photo decoder unavailable");
+  return stageLicensedPhoto(await normalizePhoto(file, decoder), evidence);
+}
