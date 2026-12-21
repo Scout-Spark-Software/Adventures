@@ -24,3 +24,4 @@ export * from "./posts";
 export * from "./ai-agents";
 export * from "./audit-events";
 export * from "./photo-submissions";
+export * from "./ai-submissions";

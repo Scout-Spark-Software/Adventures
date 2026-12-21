@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, uuid, boolean, index, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, uuid, boolean, index, uniqueIndex, pgEnum } from "drizzle-orm/pg-core";
 
 export const aiAgentEnvironment = pgEnum("ai_agent_environment", ["live", "test"]);
 
@@ -31,8 +31,9 @@ export const aiAgentTokens = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     revokedBy: text("revoked_by"),
   },
-  (table) => [index("ai_agent_tokens_agent_id_idx").on(table.agentId)]
+  (table) => [index("ai_agent_tokens_agent_id_idx").on(table.agentId), uniqueIndex("ai_agent_tokens_agent_token_uq").on(table.agentId, table.id)]
 );
 
 export type AiAgent = typeof aiAgents.$inferSelect;
 export type AiAgentToken = typeof aiAgentTokens.$inferSelect;
+
