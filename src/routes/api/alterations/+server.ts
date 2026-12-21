@@ -1,12 +1,12 @@
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { db } from "$lib/db";
-import { alterations, moderationQueue, VALID_STATUSES } from "$lib/db/schemas";
+import { alterations, moderationQueue, auditEvents, VALID_STATUSES } from "$lib/db/schemas";
 import { eq, and, desc, or } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
 import { requireExactlyOneEntityRef } from "$lib/server/entity-refs";
 import { parseAlterationValue, serializeAlterationValue } from "$lib/server/alteration-values";
-import { getReviewListing } from "$lib/server/review-moderation";
+import { getReviewListing, getLocationSnapshot } from "$lib/server/review-moderation";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
 import { isValidUuid } from "$lib/utils/uuid";
 
@@ -100,7 +100,9 @@ export const POST: RequestHandler = async (event) => {
 
   const listing = await getReviewListing(entityType, hikeId || campingSiteId || backpackingId);
   if (!listing || listing.status !== "approved") throw error(404, "Approved listing not found");
-  const oldValue = serializeAlterationValue((listing as unknown as Record<string, unknown>)[fieldName]);
+  const oldValue = fieldName === "location"
+    ? JSON.stringify(await getLocationSnapshot(listing.addressId))
+    : serializeAlterationValue((listing as unknown as Record<string, unknown>)[fieldName]);
   const id = crypto.randomUUID();
   const [inserted] = await db.batch([
     db.insert(alterations).values({
@@ -110,9 +112,14 @@ export const POST: RequestHandler = async (event) => {
       submittedBy: user.id,
     }).returning(),
     db.insert(moderationQueue).values({ entityType: "alteration", entityId: id, status: "pending" }),
+    db.insert(auditEvents).values({
+      actorKind: "human", actorId: user.id, action: "alteration.submit", targetType: "alteration",
+      targetId: id, outcome: "succeeded", metadata: { field: fieldName, listingType: entityType },
+    }),
   ]);
   const [newAlteration] = inserted;
 
   return json(newAlteration, { status: 201 });
 };
+
 

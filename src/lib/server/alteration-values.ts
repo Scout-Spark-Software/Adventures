@@ -1,4 +1,5 @@
 import { isAllowedAlterationField } from "../allowed-fields";
+import { parseLocationValue } from "./location-alteration";
 
 export type ListingType = "hike" | "camping_site" | "backpacking";
 export type ReviewStatus = "approved" | "rejected";
@@ -49,6 +50,7 @@ export function serializeAlterationValue(value: unknown): string | null {
 
 /** Parse legacy string payloads into bounded values. No arbitrary database columns. */
 export function parseAlterationValue(type: ListingType, field: string, raw: unknown) {
+  if (field === "location") return parseLocationValue(raw);
   const allowedType = type === "camping_site" ? "campingSite" : type;
   if (!isAllowedAlterationField(field, allowedType)) throw new Error("Field is not allowed");
   if (typeof raw !== "string" || raw.length > 20000) throw new Error("Invalid alteration value");
@@ -98,3 +100,4 @@ export function parseAlterationValue(type: ListingType, field: string, raw: unkn
 export function isJsonAlterationField(field: string): boolean {
   return arrayFields.includes(field);
 }
+

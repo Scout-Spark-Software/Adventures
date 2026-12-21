@@ -4,6 +4,7 @@ import { db } from "$lib/db";
 import { backpacking, addresses } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
+import { canOpenListingEdit } from "$lib/server/listing-visibility";
 
 export const load: PageServerLoad = async (event) => {
   const user = requireAuth(event);
@@ -12,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
     where: eq(backpacking.slug, event.params.id),
   });
 
-  if (!entry) {
+  if (!entry || !canOpenListingEdit(entry, user)) {
     throw error(404, "Backpacking route not found");
   }
 
@@ -235,3 +236,4 @@ export const actions: Actions = {
     }
   },
 };
+

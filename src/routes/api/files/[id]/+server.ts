@@ -5,19 +5,24 @@ import { files, hikes, campingSites, backpacking } from "$lib/db/schemas";
 import { eq, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
 import { deleteFile } from "$lib/storage/blob";
+import { getReviewListing } from "$lib/server/review-moderation";
+import { canReadListingFiles } from "$lib/server/listing-visibility";
+import { isValidUuid } from "$lib/utils/uuid";
 
-export const GET: RequestHandler = async ({ params }) => {
-  const file = await db.query.files.findFirst({
-    where: eq(files.id, params.id),
-  });
+export const GET: RequestHandler = async ({ params, locals }) => {
+  if (!isValidUuid(params.id)) throw error(400, "Invalid file ID");
+  const file = await db.query.files.findFirst({ where: eq(files.id, params.id) });
+  if (!file) throw error(404, "File not found");
 
-  if (!file) {
-    throw error(404, "File not found");
-  }
+  const listing = await getReviewListing(file.entityType, file.entityId);
+  const viewer = locals.agent ? null : locals.user;
+  if (!canReadListingFiles(listing, viewer)) throw error(404, "File not found");
 
-  return json(file, {
-    headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" },
-  });
+  const { uploadedBy, ...publicFile } = file;
+  return json(
+    viewer?.role === "admin" || viewer?.id === uploadedBy ? file : publicFile,
+    { headers: { "Cache-Control": "no-store" } }
+  );
 };
 
 export const PATCH: RequestHandler = async (event) => {
@@ -107,3 +112,4 @@ export const DELETE: RequestHandler = async (event) => {
 
   return json({ success: true });
 };
+

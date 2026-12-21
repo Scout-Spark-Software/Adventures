@@ -12,7 +12,7 @@ import {
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { requireModerator } from "$lib/auth/middleware";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
-import { isReviewType, isReviewStatus } from "$lib/server/alteration-values";
+import { getAlterationTarget, isReviewType, isReviewStatus } from "$lib/server/alteration-values";
 import { reviewListing, reviewAlteration } from "$lib/server/review-moderation";
 import { isValidUuid } from "$lib/utils/uuid";
 
@@ -72,15 +72,38 @@ export const GET: RequestHandler = async (event) => {
   ]);
 
   const entityMap = new Map<string, unknown>();
-  for (const h of hikeRows) entityMap.set(h.id, h);
-  for (const c of campingRows) entityMap.set(c.id, c);
-  for (const b of backpackingRows) entityMap.set(b.id, b);
-  for (const a of alterationRows) entityMap.set(a.id, a);
+  for (const h of hikeRows) entityMap.set(`hike:${h.id}`, h);
+  for (const c of campingRows) entityMap.set(`camping_site:${c.id}`, c);
+  for (const b of backpackingRows) entityMap.set(`backpacking:${b.id}`, b);
+  for (const a of alterationRows) entityMap.set(`alteration:${a.id}`, a);
 
-  const enrichedItems = queueItems.map((item) => ({
-    ...item,
-    entity: entityMap.get(item.entityId) ?? null,
-  }));
+  // Resolve the actual listing referenced by each alteration without per-card queries.
+  const targets = alterationRows.map(getAlterationTarget).filter((target): target is NonNullable<typeof target> => target !== null);
+  const targetHikes = targets.filter((t) => t.type === "hike").map((t) => t.id);
+  const targetCamping = targets.filter((t) => t.type === "camping_site").map((t) => t.id);
+  const targetBackpacking = targets.filter((t) => t.type === "backpacking").map((t) => t.id);
+  const columns = { id: true, slug: true, name: true, status: true } as const;
+  const [targetHikeRows, targetCampingRows, targetBackpackingRows] = await Promise.all([
+    targetHikes.length ? db.query.hikes.findMany({ columns, where: inArray(hikes.id, targetHikes) }) : [],
+    targetCamping.length ? db.query.campingSites.findMany({ columns, where: inArray(campingSites.id, targetCamping) }) : [],
+    targetBackpacking.length ? db.query.backpacking.findMany({ columns, where: inArray(backpacking.id, targetBackpacking) }) : [],
+  ]);
+  const targetMap = new Map<string, { id: string; slug: string; name: string; status: string }>();
+  for (const h of targetHikeRows) targetMap.set(`hike:${h.id}`, h);
+  for (const c of targetCampingRows) targetMap.set(`camping_site:${c.id}`, c);
+  for (const b of targetBackpackingRows) targetMap.set(`backpacking:${b.id}`, b);
+  const alterationMap = new Map(alterationRows.map((a) => [a.id, a]));
+
+  const enrichedItems = queueItems.map((item) => {
+    const alteration = item.entityType === "alteration" ? alterationMap.get(item.entityId) : undefined;
+    const target = alteration ? getAlterationTarget(alteration) : null;
+    const targetListing = target ? targetMap.get(`${target.type}:${target.id}`) : null;
+    return {
+      ...item,
+      entity: entityMap.get(`${item.entityType}:${item.entityId}`) ?? null,
+      target: target && targetListing ? { ...targetListing, entityType: target.type } : null,
+    };
+  });
 
   return json(enrichedItems, { headers: { "Cache-Control": "no-store" } });
 };

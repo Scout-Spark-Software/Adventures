@@ -22,3 +22,5 @@ export * from "./completion-stats";
 export * from "./series";
 export * from "./posts";
 export * from "./ai-agents";
+export * from "./audit-events";
+export * from "./photo-submissions";

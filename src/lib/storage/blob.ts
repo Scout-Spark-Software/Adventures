@@ -7,6 +7,8 @@ import {
 } from "@aws-sdk/client-s3";
 import { error } from "@sveltejs/kit";
 import { env } from "$env/dynamic/private";
+import { MAX_STAGED_PHOTO_SIZE, requirePhotoMime, selectPrivateBucket } from "$lib/server/photo-bytes";
+import { validatePhotoEvidence, type PhotoEvidence } from "$lib/server/agents/evidence";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
 const ALLOWED_DOCUMENT_TYPES = [
@@ -144,4 +146,45 @@ export async function listFiles(prefix: string): Promise<_Object[]> {
   } while (continuationToken);
 
   return all;
+}
+
+
+
+/** Internal staging primitive only. Caller must authenticate, scope, quota and transactionally
+ * persist the pending submission; no route invokes this until those gates are implemented.
+ * A distinct bucket must be configured PRIVATE in R2 (not just a different name).
+ */
+export async function stageLicensedPhoto(file: File, evidence: PhotoEvidence) {
+  const errors = validatePhotoEvidence(evidence);
+  if (errors.length) throw error(400, errors.join("; "));
+  if (!file.size || file.size > MAX_STAGED_PHOTO_SIZE) throw error(400, "Invalid photo size");
+
+  let bucket;
+  try {
+    bucket = selectPrivateBucket(env.R2_STAGING_BUCKET_NAME, env.R2_BUCKET_NAME);
+  } catch {
+    throw error(503, "Private photo staging is not configured");
+  }
+
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let mimeType;
+  try {
+    mimeType = requirePhotoMime(bytes, file.type);
+  } catch {
+    throw error(400, "Invalid photo format");
+  }
+  const hash = await crypto.subtle.digest("SHA-256", buffer);
+  const checksum = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const storageKey = `pending/${crypto.randomUUID()}`;
+  await getS3Client().send(new PutObjectCommand({
+    Bucket: bucket,
+    Key: storageKey,
+    Body: bytes,
+    ContentLength: bytes.byteLength,
+    ContentType: mimeType,
+    CacheControl: "private, no-store",
+  }));
+  // Never return a public or presigned URL for a pending image.
+  return { storageKey, checksum, mimeType, fileSize: bytes.byteLength };
 }

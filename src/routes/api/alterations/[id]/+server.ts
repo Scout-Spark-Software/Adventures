@@ -50,10 +50,16 @@ export const DELETE: RequestHandler = async (event) => {
         AND (${user.role === "admin"} OR submitted_by = ${user.id})
         AND EXISTS (SELECT 1 FROM locked_queue)
       RETURNING id
+    ),
+    removed_queue AS (
+      DELETE FROM moderation_queue WHERE id IN (SELECT id FROM locked_queue)
+        AND EXISTS (SELECT 1 FROM removed) RETURNING id
     )
-    DELETE FROM moderation_queue WHERE id IN (SELECT id FROM locked_queue)
-      AND EXISTS (SELECT 1 FROM removed) RETURNING id
+    INSERT INTO audit_events (actor_kind, actor_id, action, target_type, target_id, outcome, metadata)
+    SELECT 'human', ${user.id}, 'alteration.withdraw', 'alteration', ${event.params.id}::uuid,
+      'succeeded', '{}'::jsonb FROM removed_queue LIMIT 1 RETURNING id
   `);
   if (!result.rows.length) throw error(409, "Alteration cannot be withdrawn");
   return json({ success: true });
 };
+

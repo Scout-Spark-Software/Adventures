@@ -1,7 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, campingSites, ratingAggregates, moderationQueue } from "$lib/db/schemas";
+import { addresses, campingSites, ratingAggregates, moderationQueue, auditEvents } from "$lib/db/schemas";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -288,6 +288,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     })
     .returning(),
     db.insert(moderationQueue).values({ entityType: "camping_site", entityId: id, status: "pending" }),
+    db.insert(auditEvents).values({
+      actorKind: "human", actorId: user.id, action: "listing.submit", targetType: "camping_site",
+      targetId: id, outcome: "succeeded", metadata: {},
+    }),
   ]);
   const [newCampingSite] = inserted;
 

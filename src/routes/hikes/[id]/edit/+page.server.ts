@@ -4,6 +4,7 @@ import { db } from "$lib/db";
 import { hikes, addresses } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
+import { canOpenListingEdit } from "$lib/server/listing-visibility";
 
 export const load: PageServerLoad = async (event) => {
   const user = requireAuth(event);
@@ -12,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
     where: eq(hikes.slug, event.params.id),
   });
 
-  if (!hike) {
+  if (!hike || !canOpenListingEdit(hike, user)) {
     throw error(404, "Hike not found");
   }
 
@@ -231,3 +232,4 @@ export const actions: Actions = {
     }
   },
 };
+
