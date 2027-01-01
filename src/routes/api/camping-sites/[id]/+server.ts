@@ -37,6 +37,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
       petPolicy: campingSites.petPolicy,
       reservationRequired: campingSites.reservationRequired,
       siteType: campingSites.siteType,
+      cubCampingApproved: campingSites.cubCampingApproved,
       firePolicy: campingSites.firePolicy,
       status: campingSites.status,
       featured: campingSites.featured,
@@ -177,6 +178,15 @@ export const PUT: RequestHandler = async (event) => {
     if (body[field] !== undefined) {
       updateData[field] = body[field];
     }
+  }
+
+  // A safety claim, so members cannot set it on their own listings.
+  if (body.cubCampingApproved !== undefined) {
+    if (user.role !== "admin") throw error(403, "Only an admin can set Cub Scout approval");
+    if (typeof body.cubCampingApproved !== "boolean") {
+      throw error(400, "cubCampingApproved must be a boolean");
+    }
+    updateData.cubCampingApproved = body.cubCampingApproved;
   }
 
   let slug = campingSite.slug;

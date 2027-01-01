@@ -31,6 +31,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const facilitiesParam = url.searchParams.get("facilities");
   const reservationRequired = url.searchParams.get("reservationRequired");
   const councilId = url.searchParams.get("councilId");
+  const cubApproved = url.searchParams.get("cubApproved") === "true";
 
   const conditions = [];
 
@@ -78,6 +79,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     conditions.push(eq(campingSites.reservationRequired, true));
   }
 
+  if (cubApproved) {
+    conditions.push(eq(campingSites.cubCampingApproved, true));
+  }
+
   // Filter by council
   if (councilId) {
     conditions.push(eq(campingSites.councilId, councilId));
@@ -118,6 +123,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       petPolicy: campingSites.petPolicy,
       reservationRequired: campingSites.reservationRequired,
       siteType: campingSites.siteType,
+      cubCampingApproved: campingSites.cubCampingApproved,
       firePolicy: campingSites.firePolicy,
       status: campingSites.status,
       featured: campingSites.featured,
@@ -213,6 +219,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     facilitiesParam ||
     reservationRequired === "true" ||
     councilId ||
+    cubApproved ||
     limit !== 50 ||
     offset !== 0;
   if (!privileged && !hasFilters) {

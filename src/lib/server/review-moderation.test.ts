@@ -54,7 +54,7 @@ beforeAll(async () => {
       if (column.name === "id") sql += " PRIMARY KEY DEFAULT gen_random_uuid()";
       if (column.getSQLType() === "timestamp") sql += " DEFAULT now()";
       if (column.name === "status") sql += " DEFAULT 'pending'";
-      if (column.name === "featured") sql += " DEFAULT false";
+      if (typeof column.default === "boolean") sql += ` DEFAULT ${column.default}`;
       if (column.notNull) sql += " NOT NULL";
       return sql;
     });
