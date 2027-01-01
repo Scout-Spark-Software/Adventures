@@ -50,12 +50,12 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           NODE_ENV: preview
-          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL || vars.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
-          TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+          TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL || vars.TEST_ADMIN_EMAIL }}
           TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
-          TEST_HIKE_ID: ${{ secrets.TEST_HIKE_ID }}
-          TEST_CAMPING_ID: ${{ secrets.TEST_CAMPING_ID }}
+          TEST_HIKE_ID: ${{ secrets.TEST_HIKE_ID || vars.TEST_HIKE_ID }}
+          TEST_CAMPING_ID: ${{ secrets.TEST_CAMPING_ID || vars.TEST_CAMPING_ID }}
 
       - name: Upload Playwright report
         if: always()
