@@ -15,8 +15,20 @@ const listings = {
  */
 export async function deleteListingRecords(type: ListingType, id: string): Promise<string[]> {
   const { table, alterationColumn } = listings[type];
+  // One transaction. Rows are locked in the order moderation takes them (queue, then suggested
+  // edit, then listing), so a review running at the same time waits instead of deadlocking.
+  const lockQueue = db.execute(sql`
+    SELECT id FROM moderation_queue
+    WHERE (entity_type = ${type} AND entity_id = ${id})
+      OR (entity_type = 'alteration'
+        AND entity_id IN (SELECT id FROM alterations WHERE ${alterationColumn} = ${id}))
+    ORDER BY id FOR UPDATE
+  `);
+  const lockAlterations = db.execute(sql`
+    SELECT id FROM alterations WHERE ${alterationColumn} = ${id} ORDER BY id FOR UPDATE
+  `);
   // One statement, so foreign keys are checked only after every delete has happened.
-  const result = await db.execute(sql`
+  const remove = db.execute(sql`
     WITH removed_alterations AS (
       DELETE FROM alterations WHERE ${alterationColumn} = ${id} RETURNING id
     ),
@@ -33,5 +45,6 @@ export async function deleteListingRecords(type: ListingType, id: string): Promi
     )
     SELECT file_url FROM removed_files
   `);
+  const [, , result] = await db.batch([lockQueue, lockAlterations, remove]);
   return (result.rows as { file_url: string }[]).map((row) => row.file_url);
 }
