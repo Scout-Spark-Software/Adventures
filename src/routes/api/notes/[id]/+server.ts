@@ -4,10 +4,12 @@ import { db } from "$lib/db";
 import { notes } from "$lib/db/schemas";
 import { eq, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
+import { isValidUuid } from "$lib/utils/uuid";
 
 // GET /api/notes/[id] - Get single note
 export const GET: RequestHandler = async ({ params, locals }) => {
   const user = requireAuth({ locals } as any);
+  if (!isValidUuid(params.id)) throw error(404, "Note not found");
 
   const note = await db.query.notes.findFirst({
     where: and(eq(notes.id, params.id), eq(notes.userId, user.id)),
@@ -23,6 +25,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 // PUT /api/notes/[id] - Update note
 export const PUT: RequestHandler = async ({ params, request, locals }) => {
   const user = requireAuth({ locals } as any);
+  if (!isValidUuid(params.id)) throw error(404, "Note not found");
 
   const body = await request.json();
   const { content } = body;
@@ -65,6 +68,7 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
 // DELETE /api/notes/[id] - Delete note
 export const DELETE: RequestHandler = async ({ params, locals }) => {
   const user = requireAuth({ locals } as any);
+  if (!isValidUuid(params.id)) throw error(404, "Note not found");
 
   // Verify ownership
   const existingNote = await db.query.notes.findFirst({
