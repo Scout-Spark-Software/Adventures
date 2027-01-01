@@ -5,9 +5,7 @@ import {
   backpacking,
   addresses,
   ratingAggregates,
-  files,
   councils,
-  moderationQueue,
   tripCompletions,
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
@@ -17,6 +15,7 @@ import { deleteFile } from "$lib/storage/blob";
 import { getAttribution } from "$lib/server/attribution";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { recomputeCompletionStats } from "$lib/server/completions";
+import { deleteListingRecords } from "$lib/server/delete-listing";
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   const rows = await db
@@ -226,22 +225,6 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(403, "Not authorized to delete this entry");
   }
 
-  // Delete associated files from Vercel Blob and DB
-  const entityFiles = await db.query.files.findMany({
-    where: eq(files.entityId, entry.id),
-  });
-
-  await Promise.allSettled(
-    entityFiles.map((f) => {
-      const pathname = new URL(f.fileUrl).pathname;
-      return deleteFile(pathname);
-    })
-  );
-
-  if (entityFiles.length > 0) {
-    await db.delete(files).where(eq(files.entityId, entry.id));
-  }
-
   // Capture which users logged completions against this trip before the
   // delete cascades away their trip_completions rows, so lifetime totals can
   // be recomputed afterward instead of going stale.
@@ -250,12 +233,17 @@ export const DELETE: RequestHandler = async (event) => {
     .from(tripCompletions)
     .where(eq(tripCompletions.backpackingId, entry.id));
 
-  await db.delete(backpacking).where(eq(backpacking.id, entry.id));
-  await db
-    .delete(moderationQueue)
-    .where(
-      and(eq(moderationQueue.entityType, "backpacking"), eq(moderationQueue.entityId, entry.id))
-    );
+  const fileUrls = await deleteListingRecords("backpacking", entry.id);
+
+  // Storage goes last, so a failed database delete never leaves a listing without its photos.
+  const deleteResults = await Promise.allSettled(
+    fileUrls.map((url) => deleteFile(new URL(url).pathname))
+  );
+  deleteResults.forEach((result, i) => {
+    if (result.status === "rejected") {
+      console.error(`Failed to delete blob ${fileUrls[i]}:`, result.reason);
+    }
+  });
 
   for (const u of affectedUsers) {
     try {

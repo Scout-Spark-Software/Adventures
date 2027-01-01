@@ -6,22 +6,23 @@ export const load: PageServerLoad = async (event) => {
   const currentUser = requireAdmin(event);
 
   // Fetch all users and memberships from WorkOS in parallel
-  const [usersResponse, membershipsResponse] = await Promise.all([
-    workos.userManagement.listUsers({
-      organizationId: workosConfig.organizationId,
-    }),
-    workos.userManagement.listOrganizationMemberships({
-      organizationId: workosConfig.organizationId,
-    }),
+  // WorkOS returns 10 records per request unless every page is followed.
+  const [allUsers, allMemberships] = await Promise.all([
+    workos.userManagement
+      .listUsers({ organizationId: workosConfig.organizationId })
+      .then((page) => page.autoPagination()),
+    workos.userManagement
+      .listOrganizationMemberships({ organizationId: workosConfig.organizationId })
+      .then((page) => page.autoPagination()),
   ]);
 
   // Build a map of userId -> role from memberships
   const roleMap = new Map<string, string>();
-  for (const membership of membershipsResponse.data) {
+  for (const membership of allMemberships) {
     roleMap.set(membership.userId, membership.role?.slug || "member");
   }
 
-  const users = usersResponse.data.map((user) => ({
+  const users = allUsers.map((user) => ({
     id: user.id,
     email: user.email,
     firstName: user.firstName,

@@ -1,7 +1,14 @@
 import { error } from "@sveltejs/kit";
 import { eq, sql } from "drizzle-orm";
 import { db } from "$lib/db";
-import { addresses, alterations, hikes, campingSites, backpacking } from "$lib/db/schemas";
+import {
+  addresses,
+  alterations,
+  hikes,
+  campingSites,
+  backpacking,
+  councils,
+} from "$lib/db/schemas";
 import { generateUniqueSlug } from "$lib/server/slug";
 import {
   getAlterationTarget,
@@ -70,6 +77,15 @@ export async function reviewListing(
   if (!result.rows.length) throw error(409, "Submission is missing, already reviewed, or changed");
 }
 
+/** A well-formed ID can still name no council, which the database would reject with a 500. */
+export async function requireCouncil(id: string) {
+  const council = await db.query.councils.findFirst({
+    columns: { id: true },
+    where: eq(councils.id, id),
+  });
+  if (!council) throw error(400, "That council does not exist");
+}
+
 export async function reviewAlteration(id: string, status: ReviewStatus, reviewer: string) {
   const alteration = await db.query.alterations.findFirst({ where: eq(alterations.id, id) });
   if (!alteration) throw error(404, "Alteration not found");
@@ -90,6 +106,7 @@ export async function reviewAlteration(id: string, status: ReviewStatus, reviewe
     const listing = await getReviewListing(target.type, target.id);
     if (!listing || listing.status !== "approved")
       throw error(409, "Target listing is not approved");
+    if (alteration.fieldName === "councilId") await requireCouncil(String(value));
     if (alteration.fieldName === "location") {
       const snapshot = await getLocationSnapshot(listing.addressId);
       if (JSON.stringify(snapshot) !== alteration.oldValue) {
