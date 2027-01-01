@@ -2,7 +2,15 @@ import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { apply, backup, restore, scan, type ObjectStore, type StoredObject } from "./photo-cleanup";
+import {
+  apply,
+  backup,
+  isInside,
+  restore,
+  scan,
+  type ObjectStore,
+  type StoredObject,
+} from "./photo-cleanup";
 
 // A minimal JPEG, with or without a comment segment for the cleanup to remove.
 const jpeg = (comment?: string) =>
@@ -14,11 +22,21 @@ const jpeg = (comment?: string) =>
     ...[0xff, 0xda, 0x00, 0x02, 0x11, 0x22, 0xff, 0xd9],
   ]);
 
+// Like R2, a write applies only if the object is still the version that was read.
 function memoryStore(objects: Map<string, StoredObject>): ObjectStore {
+  const etag = (object: StoredObject) => Buffer.from(object.body).toString("base64");
   return {
     list: async () => [...objects.keys()],
-    get: async (key) => ({ ...objects.get(key)! }),
-    put: async (key, object) => void objects.set(key, object),
+    get: async (key) => {
+      const object = objects.get(key);
+      return object ? { ...object, etag: etag(object) } : null;
+    },
+    put: async (key, { etag: expected, ...object }) => {
+      const current = objects.get(key);
+      if (!current || etag(current) !== expected) return false;
+      objects.set(key, object);
+      return true;
+    },
   };
 }
 
@@ -61,7 +79,7 @@ describe("stored photo cleanup", () => {
     // A second pass finds nothing and keeps the original copy.
     expect(await backup(store, dir, "b")).toEqual({ added: 0, held: 1 });
 
-    expect(await restore(store, dir, "b")).toEqual({ restored: 1 });
+    expect(await restore(store, dir, "b")).toEqual({ restored: 1, skipped: [] });
     expect(objects.get("hikes/1/a.jpg")).toEqual(original);
   });
 
@@ -69,7 +87,25 @@ describe("stored photo cleanup", () => {
     await backup(store, dir, "b");
     objects.delete("hikes/1/a.jpg");
     expect(await apply(store, dir, "b")).toEqual({ rewritten: 0, skipped: [] });
-    expect(await restore(store, dir, "b")).toEqual({ restored: 0 });
+    expect(await restore(store, dir, "b")).toEqual({ restored: 0, skipped: [] });
+    expect(objects.has("hikes/1/a.jpg")).toBe(false);
+  });
+
+  it.each([
+    ["apply", apply],
+    ["restore", restore],
+  ])("%s does not recreate a photo deleted while it is being rewritten", async (_, run) => {
+    await backup(store, dir, "b");
+    if (run === restore) await apply(store, dir, "b");
+    const deleting: ObjectStore = {
+      ...store,
+      get: async (key) => {
+        const object = await store.get(key);
+        objects.delete(key);
+        return object;
+      },
+    };
+    expect(await run(deleting, dir, "b")).toMatchObject({ skipped: ["hikes/1/a.jpg"] });
     expect(objects.has("hikes/1/a.jpg")).toBe(false);
   });
 
@@ -81,5 +117,18 @@ describe("stored photo cleanup", () => {
     await writeFile(join(dir, file), "damaged");
     await expect(apply(store, dir, "b")).rejects.toThrow("damaged");
     expect(objects.get("hikes/1/a.jpg")!.body).toEqual(jpeg("secret"));
+  });
+});
+
+describe("backup folder check", () => {
+  it.each([
+    ["/repo", true],
+    ["/repo/backups", true],
+    ["/repo/..photos", true],
+    ["/repo-backups", false],
+    ["/elsewhere/..photos", false],
+    ["/", false],
+  ])("%s inside the repository: %s", (path, inside) => {
+    expect(isInside("/repo/", path)).toBe(inside);
   });
 });

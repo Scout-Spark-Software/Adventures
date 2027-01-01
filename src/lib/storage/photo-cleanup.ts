@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { stripImageMetadata } from "./image-metadata";
 
 export interface StoredObject {
@@ -13,21 +13,34 @@ export interface StoredObject {
   cacheControl?: string;
   contentDisposition?: string;
   metadata?: Record<string, string>;
+  /** Identifies the stored version that was read. */
+  etag?: string;
 }
 
 export interface ObjectStore {
   list(): Promise<string[]>;
-  get(key: string): Promise<StoredObject>;
-  put(key: string, object: StoredObject): Promise<void>;
+  /** Null if the object no longer exists. */
+  get(key: string): Promise<StoredObject | null>;
+  /**
+   * Writes only if the stored object is still the version named by `object.etag`, checked as part
+   * of the write. Returns false, writing nothing, if it was deleted or replaced meanwhile.
+   */
+  put(key: string, object: StoredObject): Promise<boolean>;
 }
 
-interface BackupEntry extends Omit<StoredObject, "body"> {
+interface BackupEntry extends Omit<StoredObject, "body" | "etag"> {
   sha256: string;
 }
 
 interface Manifest {
   bucket: string;
   objects: Record<string, BackupEntry>;
+}
+
+/** Whether `path` is `folder` or anywhere under it. A name such as "..photos" is still inside. */
+export function isInside(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -69,8 +82,10 @@ export async function scan(store: ObjectStore) {
   const unreadable: string[] = [];
   let total = 0;
   for (const key of await store.list()) {
+    const object = await store.get(key);
+    if (!object) continue;
     total++;
-    const { body } = await store.get(key);
+    const { body } = object;
     if (cleaned(body)) dirty.push(key);
     else if (looksLikeImage(key) && !stripImageMetadata(body)) unreadable.push(key);
   }
@@ -84,8 +99,9 @@ export async function backup(store: ObjectStore, dir: string, bucket: string) {
   const manifest = await loadManifest(dir, bucket);
   let added = 0;
   for (const key of await store.list()) {
-    const { body, ...details } = await store.get(key);
-    if (!cleaned(body)) continue;
+    const object = await store.get(key);
+    if (!object || !cleaned(object.body)) continue;
+    const { body, etag: _etag, ...details } = object;
     const digest = sha256(body);
     const existing = manifest.objects[key];
     if (existing) {
@@ -109,21 +125,20 @@ export async function apply(store: ObjectStore, dir: string, bucket: string) {
   // Check the whole backup before changing anything.
   for (const [, entry] of entries) await readBackup(dir, entry);
 
-  const live = new Set(await store.list());
   let rewritten = 0;
   const skipped: string[] = [];
   for (const [key, entry] of entries) {
-    // Deleted since the backup: do not bring it back.
-    if (!live.has(key)) continue;
     const current = await store.get(key);
+    // Deleted since the backup: do not bring it back.
+    if (!current) continue;
     const body = cleaned(current.body);
     if (!body) continue;
-    if (sha256(current.body) !== entry.sha256) {
+    if (sha256(current.body) !== entry.sha256 || !(await store.put(key, { ...current, body }))) {
       skipped.push(key);
       continue;
     }
-    await store.put(key, { ...current, body });
-    if (sha256((await store.get(key)).body) !== sha256(body)) {
+    const written = await store.get(key);
+    if (written && sha256(written.body) !== sha256(body)) {
       throw new Error(`${key} did not read back correctly; run restore`);
     }
     rewritten++;
@@ -134,16 +149,21 @@ export async function apply(store: ObjectStore, dir: string, bucket: string) {
 /** Puts the originals back. Photos deleted since the backup stay deleted. */
 export async function restore(store: ObjectStore, dir: string, bucket: string) {
   const manifest = await loadManifest(dir, bucket);
-  const live = new Set(await store.list());
   let restored = 0;
+  const skipped: string[] = [];
   for (const [key, { sha256: digest, ...details }] of Object.entries(manifest.objects)) {
-    if (!live.has(key)) continue;
+    const current = await store.get(key);
+    if (!current) continue;
     const body = await readBackup(dir, { sha256: digest });
-    await store.put(key, { ...details, body });
-    if (sha256((await store.get(key)).body) !== digest) {
+    if (!(await store.put(key, { ...details, body, etag: current.etag }))) {
+      skipped.push(key);
+      continue;
+    }
+    const written = await store.get(key);
+    if (written && sha256(written.body) !== digest) {
       throw new Error(`${key} did not read back correctly`);
     }
     restored++;
   }
-  return { restored };
+  return { restored, skipped };
 }

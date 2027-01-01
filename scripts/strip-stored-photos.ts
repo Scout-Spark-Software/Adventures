@@ -11,14 +11,23 @@
  * originals, location data included: keep it private and outside the repository.
  * After apply or restore, purge the Cloudflare cache, since photos are cached for a year.
  */
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   GetObjectCommand,
   ListObjectsV2Command,
+  NoSuchKey,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { apply, backup, restore, scan, type ObjectStore } from "../src/lib/storage/photo-cleanup";
+import {
+  apply,
+  backup,
+  isInside,
+  restore,
+  scan,
+  type ObjectStore,
+} from "../src/lib/storage/photo-cleanup";
 
 const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME } = process.env;
 
@@ -50,28 +59,47 @@ const store: ObjectStore = {
     return keys;
   },
   async get(key) {
-    const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    let object;
+    try {
+      object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    } catch (error) {
+      if (error instanceof NoSuchKey) return null;
+      throw error;
+    }
     return {
       body: await object.Body!.transformToByteArray(),
       contentType: object.ContentType,
       cacheControl: object.CacheControl,
       contentDisposition: object.ContentDisposition,
       metadata: object.Metadata,
+      etag: object.ETag,
     };
   },
   async put(key, object) {
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: object.body,
-        ContentLength: object.body.length,
-        ContentType: object.contentType,
-        CacheControl: object.cacheControl,
-        ContentDisposition: object.contentDisposition,
-        Metadata: object.metadata,
-      })
-    );
+    // Without an ETag the write would be unconditional and could bring back a deleted photo.
+    if (!object.etag) throw new Error(`No ETag for ${key}`);
+    try {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          IfMatch: object.etag,
+          Body: object.body,
+          ContentLength: object.body.length,
+          ContentType: object.contentType,
+          CacheControl: object.cacheControl,
+          ContentDisposition: object.contentDisposition,
+          Metadata: object.metadata,
+        })
+      );
+    } catch (error) {
+      // Replaced (412) or deleted (412 or 404) since it was read.
+      const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+        ?.httpStatusCode;
+      if (status === 412 || status === 404) return false;
+      throw error;
+    }
+    return true;
   },
 };
 
@@ -82,7 +110,8 @@ if (command === "scan") {
   console.log(await scan(store));
 } else if (["backup", "apply", "restore"].includes(command) && folder) {
   const dir = resolve(folder);
-  if (!relative(process.cwd(), dir).startsWith("..")) {
+  // The checkout this script is in, wherever it is run from.
+  if (isInside(fileURLToPath(new URL("..", import.meta.url)), dir)) {
     console.error("Choose a backup folder outside the repository.");
     process.exit(1);
   }
