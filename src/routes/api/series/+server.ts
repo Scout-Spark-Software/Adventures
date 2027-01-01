@@ -13,8 +13,8 @@ export const GET: RequestHandler = async () => {
   });
 };
 
-export const POST: RequestHandler = async ({ request, locals }) => {
-  requireAdmin({ locals } as any);
+export const POST: RequestHandler = async ({ request, locals, url }) => {
+  requireAdmin({ locals, url } as any);
 
   const body = await request.json();
   const { name, description } = body;

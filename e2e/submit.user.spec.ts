@@ -3,7 +3,8 @@ import { request } from '@playwright/test';
 
 test.describe('Submit adventure – authenticated user', () => {
   test('submits a new hike and shows success state', async ({ page }) => {
-    await page.goto('/submit');
+    // Wait for hydration, or the type switch and client validation are not wired up yet
+    await page.goto('/submit', { waitUntil: 'networkidle' });
 
     // Ensure the hike form type is selected (it is the default)
     await page.selectOption('#submission-type', 'hike');
@@ -17,17 +18,22 @@ test.describe('Submit adventure – authenticated user', () => {
 
     // Submit the hike form and wait for the server action to respond
     await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/api/hikes') && r.request().method() === 'POST'),
+      page.waitForResponse((r) => r.url().includes('submitHike') && r.request().method() === 'POST'),
       page.click('form[action="?/submitHike"] button[type="submit"]'),
     ]);
 
     // The SuccessAnimation overlay appears with "Success!" heading
     await expect(page.locator('h3.success-text')).toContainText('Success!');
     await expect(page.locator('text=Your hike has been submitted for review!')).toBeVisible();
+
+    // The redirect must land on the new (still pending) entry, not a 404
+    await page.waitForURL(/\/hikes\/test-/);
+    await expect(page.getByRole('heading', { name: 'Test Hike E2E' }).first()).toBeVisible();
   });
 
   test('submits a new camping site and shows success state', async ({ page }) => {
-    await page.goto('/submit');
+    // Wait for hydration, or the type switch and client validation are not wired up yet
+    await page.goto('/submit', { waitUntil: 'networkidle' });
 
     // Switch to camping site form
     await page.selectOption('#submission-type', 'camping_site');
@@ -54,13 +60,17 @@ test.describe('Submit adventure – authenticated user', () => {
 
     // Submit the camping site form and wait for the server action to respond
     await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/api/camping-sites') && r.request().method() === 'POST'),
+      page.waitForResponse((r) => r.url().includes('submitCampingSite') && r.request().method() === 'POST'),
       page.click('form[action="?/submitCampingSite"] button[type="submit"]'),
     ]);
 
     // The SuccessAnimation overlay appears with "Success!" heading
     await expect(page.locator('h3.success-text')).toContainText('Success!');
     await expect(page.locator('text=Your camping site has been submitted for review!')).toBeVisible();
+
+    // The redirect must land on the new (still pending) entry, not a 404
+    await page.waitForURL(/\/camping\/test-/);
+    await expect(page.getByRole('heading', { name: 'Test Camping Site E2E' }).first()).toBeVisible();
   });
 });
 
@@ -76,7 +86,7 @@ test.afterAll(async () => {
     if (hikesRes.ok()) {
       const { data } = await hikesRes.json();
       for (const hike of (data ?? []).filter((h: { name: string }) => h.name === 'Test Hike E2E')) {
-        await adminContext.delete(`/api/hikes/${hike.id}`);
+        await adminContext.delete(`/api/hikes/${hike.slug}`);
       }
     }
 
@@ -84,7 +94,7 @@ test.afterAll(async () => {
     if (campingRes.ok()) {
       const { data } = await campingRes.json();
       for (const site of (data ?? []).filter((s: { name: string }) => s.name === 'Test Camping Site E2E')) {
-        await adminContext.delete(`/api/camping-sites/${site.id}`);
+        await adminContext.delete(`/api/camping-sites/${site.slug}`);
       }
     }
   } finally {

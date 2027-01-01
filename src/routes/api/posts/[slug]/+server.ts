@@ -24,15 +24,13 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   if (!privileged && post.status !== "published") throw error(403, "Forbidden");
 
   // If this post belongs to a series, load the series info + sibling posts
-  let seriesData: { series: typeof series.$inferSelect; posts: typeof posts.$inferSelect[] } | null =
-    null;
+  let seriesData: {
+    series: typeof series.$inferSelect;
+    posts: (typeof posts.$inferSelect)[];
+  } | null = null;
 
   if (post.seriesId) {
-    const [seriesRow] = await db
-      .select()
-      .from(series)
-      .where(eq(series.id, post.seriesId))
-      .limit(1);
+    const [seriesRow] = await db.select().from(series).where(eq(series.id, post.seriesId)).limit(1);
 
     if (seriesRow) {
       const siblingPosts = await db
@@ -70,14 +68,24 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   );
 };
 
-export const PUT: RequestHandler = async ({ params, request, locals }) => {
-  requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ params, request, locals, url }) => {
+  requireAdmin({ locals, url } as any);
 
   const post = await getPost(params.slug);
   if (!post) throw error(404, "Post not found");
 
   const body = await request.json();
-  const { title, excerpt, blocks, status, scheduledAt, featured, seriesId, seriesOrder, coverImageUrl } = body;
+  const {
+    title,
+    excerpt,
+    blocks,
+    status,
+    scheduledAt,
+    featured,
+    seriesId,
+    seriesOrder,
+    coverImageUrl,
+  } = body;
 
   if (status === "scheduled" && !scheduledAt && !post.scheduledAt) {
     throw error(400, "scheduledAt is required when status is scheduled");
@@ -125,14 +133,11 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
       title: title ?? post.title,
       slug: newSlug,
       excerpt: excerpt !== undefined ? excerpt : post.excerpt,
-      blocks: blocks !== undefined ? (Array.isArray(blocks) ? { blocks } : post.blocks) : post.blocks,
+      blocks:
+        blocks !== undefined ? (Array.isArray(blocks) ? { blocks } : post.blocks) : post.blocks,
       status: status ?? post.status,
       scheduledAt:
-        scheduledAt !== undefined
-          ? scheduledAt
-            ? new Date(scheduledAt)
-            : null
-          : post.scheduledAt,
+        scheduledAt !== undefined ? (scheduledAt ? new Date(scheduledAt) : null) : post.scheduledAt,
       publishedAt,
       featured: featured !== undefined ? featured : post.featured,
       seriesId: incomingSeriesId,
@@ -146,8 +151,8 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   return json(updated);
 };
 
-export const DELETE: RequestHandler = async ({ params, locals }) => {
-  requireAdmin({ locals } as any);
+export const DELETE: RequestHandler = async ({ params, locals, url }) => {
+  requireAdmin({ locals, url } as any);
 
   const post = await getPost(params.slug);
   if (!post) throw error(404, "Post not found");

@@ -12,7 +12,7 @@ import {
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
-import { isPrivilegedUser } from "$lib/auth/helpers";
+import { canViewEntity } from "$lib/auth/helpers";
 import { deleteFile } from "$lib/storage/blob";
 import { getAttribution } from "$lib/server/attribution";
 import { generateUniqueSlug } from "$lib/server/slug";
@@ -96,7 +96,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Backpacking not found");
   }
 
-  if (!isPrivilegedUser(locals.user) && entry.status !== "approved") {
+  if (!canViewEntity(locals.user, entry)) {
     throw error(404, "Backpacking not found");
   }
 
@@ -142,7 +142,7 @@ export const PUT: RequestHandler = async (event) => {
     throw error(404, "Backpacking not found");
   }
 
-  if (entry.createdBy !== user.id && user.role !== "admin") {
+  if (user.role !== "admin" && (entry.createdBy !== user.id || entry.status !== "pending")) {
     throw error(403, "Not authorized to edit this entry");
   }
 
@@ -193,9 +193,18 @@ export const PUT: RequestHandler = async (event) => {
   const [updated] = await db
     .update(backpacking)
     .set(updateData)
-    .where(eq(backpacking.id, entry.id))
+    .where(
+      user.role === "admin"
+        ? eq(backpacking.id, entry.id)
+        : and(
+            eq(backpacking.id, entry.id),
+            eq(backpacking.createdBy, user.id),
+            eq(backpacking.status, "pending")
+          )
+    )
     .returning();
 
+  if (!updated) throw error(409, "Listing changed; submit a moderated alteration instead");
   return json(updated);
 };
 
@@ -210,7 +219,7 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(404, "Backpacking not found");
   }
 
-  if (entry.createdBy !== user.id && user.role !== "admin") {
+  if (user.role !== "admin") {
     throw error(403, "Not authorized to delete this entry");
   }
 

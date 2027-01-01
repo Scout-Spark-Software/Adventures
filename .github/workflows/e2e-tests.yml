@@ -1,6 +1,10 @@
 name: E2E Tests
 
 on:
+  # PRs into preview run against a local dev server (base-url is empty).
+  pull_request:
+    branches:
+      - preview
   workflow_call:
     inputs:
       base-url:
@@ -31,7 +35,9 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run E2E tests
-        run: npm run test:e2e:ci
+        # Deployed builds disable /api/auth/test-session, so signed-in tests can only
+        # run against the local dev server.
+        run: npm run test:e2e:ci ${{ inputs.base-url && '-- --project=anonymous' || '' }}
         env:
           PLAYWRIGHT_BASE_URL: ${{ inputs.base-url }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -44,12 +50,12 @@ jobs:
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           NODE_ENV: preview
-          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL || vars.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
-          TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL }}
+          TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL || vars.TEST_ADMIN_EMAIL }}
           TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
-          TEST_HIKE_ID: ${{ secrets.TEST_HIKE_ID }}
-          TEST_CAMPING_ID: ${{ secrets.TEST_CAMPING_ID }}
+          TEST_HIKE_ID: ${{ secrets.TEST_HIKE_ID || vars.TEST_HIKE_ID }}
+          TEST_CAMPING_ID: ${{ secrets.TEST_CAMPING_ID || vars.TEST_CAMPING_ID }}
 
       - name: Upload Playwright report
         if: always()

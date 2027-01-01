@@ -29,14 +29,18 @@ export const GET: RequestHandler = async ({ params, locals }) => {
       publishedAt: posts.publishedAt,
     })
     .from(posts)
-    .where(privileged ? eq(posts.seriesId, s.id) : and(eq(posts.seriesId, s.id), eq(posts.status, "published")))
+    .where(
+      privileged
+        ? eq(posts.seriesId, s.id)
+        : and(eq(posts.seriesId, s.id), eq(posts.status, "published"))
+    )
     .orderBy(asc(posts.seriesOrder));
 
   return json({ ...s, posts: seriesPosts });
 };
 
-export const PUT: RequestHandler = async ({ params, request, locals }) => {
-  requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ params, request, locals, url }) => {
+  requireAdmin({ locals, url } as any);
 
   const s = await getSeriesBySlug(params.slug);
   if (!s) throw error(404, "Series not found");
@@ -63,17 +67,14 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   return json(updated);
 };
 
-export const DELETE: RequestHandler = async ({ params, locals }) => {
-  requireAdmin({ locals } as any);
+export const DELETE: RequestHandler = async ({ params, locals, url }) => {
+  requireAdmin({ locals, url } as any);
 
   const s = await getSeriesBySlug(params.slug);
   if (!s) throw error(404, "Series not found");
 
   // Detach posts from this series before deleting
-  await db
-    .update(posts)
-    .set({ seriesId: null, seriesOrder: null })
-    .where(eq(posts.seriesId, s.id));
+  await db.update(posts).set({ seriesId: null, seriesOrder: null }).where(eq(posts.seriesId, s.id));
 
   await db.delete(series).where(eq(series.id, s.id));
 

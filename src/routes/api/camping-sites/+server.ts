@@ -1,8 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, campingSites, ratingAggregates } from "$lib/db/schemas";
-import { addToModerationQueue } from "$lib/moderation";
+import { addresses, campingSites, ratingAggregates, moderationQueue } from "$lib/db/schemas";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -262,33 +261,38 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const slug = await generateUniqueSlug(name, "camping_site");
 
-  const [newCampingSite] = await db
-    .insert(campingSites)
-    .values({
-      name,
-      slug,
-      description: description || null,
-      addressId: addressId || null,
-      councilId: councilId || null,
-      capacity: capacity || null,
-      amenities: amenities ? JSON.parse(JSON.stringify(amenities)) : null,
-      facilities: facilities ? JSON.parse(JSON.stringify(facilities)) : null,
-      reservationInfo: reservationInfo || null,
-      costPerNight: costPerNight || null,
-      baseFee: baseFee || null,
-      operatingSeasonStart: operatingSeasonStart || null,
-      operatingSeasonEnd: operatingSeasonEnd || null,
-      petPolicy,
-      reservationRequired: reservationRequired || false,
-      siteType,
-      firePolicy,
-      status: "pending",
-      createdBy: user.id,
-    })
-    .returning();
-
-  // Add to moderation queue
-  await addToModerationQueue("camping_site", newCampingSite.id);
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db
+      .insert(campingSites)
+      .values({
+        id,
+        name,
+        slug,
+        description: description || null,
+        addressId: addressId || null,
+        councilId: councilId || null,
+        capacity: capacity || null,
+        amenities: amenities ? JSON.parse(JSON.stringify(amenities)) : null,
+        facilities: facilities ? JSON.parse(JSON.stringify(facilities)) : null,
+        reservationInfo: reservationInfo || null,
+        costPerNight: costPerNight || null,
+        baseFee: baseFee || null,
+        operatingSeasonStart: operatingSeasonStart || null,
+        operatingSeasonEnd: operatingSeasonEnd || null,
+        petPolicy,
+        reservationRequired: reservationRequired || false,
+        siteType,
+        firePolicy,
+        status: "pending",
+        createdBy: user.id,
+      })
+      .returning(),
+    db
+      .insert(moderationQueue)
+      .values({ entityType: "camping_site", entityId: id, status: "pending" }),
+  ]);
+  const [newCampingSite] = inserted;
 
   return json(newCampingSite, { status: 201 });
 };

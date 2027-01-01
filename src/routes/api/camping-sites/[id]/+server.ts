@@ -12,7 +12,7 @@ import {
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
-import { isPrivilegedUser } from "$lib/auth/helpers";
+import { canViewEntity } from "$lib/auth/helpers";
 import { deleteFile } from "$lib/storage/blob";
 import { getAttribution } from "$lib/server/attribution";
 import { generateUniqueSlug } from "$lib/server/slug";
@@ -88,8 +88,8 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Camping site not found");
   }
 
-  // Only show approved camping sites to non-admins/moderators
-  if (!isPrivilegedUser(locals.user) && campingSite.status !== "approved") {
+  // Unapproved camping sites are visible only to admins and the submitter
+  if (!canViewEntity(locals.user, campingSite)) {
     throw error(404, "Camping site not found");
   }
 
@@ -136,8 +136,11 @@ export const PUT: RequestHandler = async (event) => {
     throw error(404, "Camping site not found");
   }
 
-  // Only creator or admin can edit
-  if (campingSite.createdBy !== user.id && user.role !== "admin") {
+  // Members may only edit their own pending submissions.
+  if (
+    user.role !== "admin" &&
+    (campingSite.createdBy !== user.id || campingSite.status !== "pending")
+  ) {
     throw error(403, "Not authorized to edit this camping site");
   }
 
@@ -182,9 +185,19 @@ export const PUT: RequestHandler = async (event) => {
   const [updatedCampingSite] = await db
     .update(campingSites)
     .set(updateData)
-    .where(eq(campingSites.id, campingSite.id))
+    .where(
+      user.role === "admin"
+        ? eq(campingSites.id, campingSite.id)
+        : and(
+            eq(campingSites.id, campingSite.id),
+            eq(campingSites.createdBy, user.id),
+            eq(campingSites.status, "pending")
+          )
+    )
     .returning();
 
+  if (!updatedCampingSite)
+    throw error(409, "Listing changed; submit a moderated alteration instead");
   return json(updatedCampingSite);
 };
 
@@ -199,8 +212,8 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(404, "Camping site not found");
   }
 
-  // Only creator or admin can delete
-  if (campingSite.createdBy !== user.id && user.role !== "admin") {
+  // Permanent deletion is reserved for human administrators.
+  if (user.role !== "admin") {
     throw error(403, "Not authorized to delete this camping site");
   }
 

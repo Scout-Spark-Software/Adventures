@@ -5,8 +5,8 @@ import { backpacking } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAdmin } from "$lib/auth/middleware";
 
-export const PUT: RequestHandler = async ({ params, request, locals }) => {
-  await requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ params, request, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const body = await request.json();
   const { featured } = body;

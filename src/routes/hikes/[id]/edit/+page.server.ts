@@ -4,6 +4,7 @@ import { db } from "$lib/db";
 import { hikes, addresses } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
+import { canOpenListingEdit } from "$lib/server/listing-visibility";
 
 export const load: PageServerLoad = async (event) => {
   const user = requireAuth(event);
@@ -12,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
     where: eq(hikes.slug, event.params.id),
   });
 
-  if (!hike) {
+  if (!hike || !canOpenListingEdit(hike, user)) {
     throw error(404, "Hike not found");
   }
 
@@ -120,11 +121,11 @@ export const actions: Actions = {
             .returning();
 
           // Link to hike
-          await db
-            .update(hikes)
-            .set({ addressId: newAddress.id })
-            .where(eq(hikes.id, hike.id));
+          await db.update(hikes).set({ addressId: newAddress.id }).where(eq(hikes.id, hike.id));
         }
+
+        // A new version makes any open moderation review of this listing reload.
+        await db.update(hikes).set({ updatedAt: new Date() }).where(eq(hikes.id, hike.id));
 
         return { success: true, message: "Location updated successfully!" };
       } else {

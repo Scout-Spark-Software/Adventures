@@ -4,6 +4,7 @@ import { db } from "$lib/db";
 import { campingSites, addresses } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
+import { canOpenListingEdit } from "$lib/server/listing-visibility";
 
 export const load: PageServerLoad = async (event) => {
   const user = requireAuth(event);
@@ -12,7 +13,7 @@ export const load: PageServerLoad = async (event) => {
     where: eq(campingSites.slug, event.params.id),
   });
 
-  if (!campingSite) {
+  if (!campingSite || !canOpenListingEdit(campingSite, user)) {
     throw error(404, "Camping site not found");
   }
 
@@ -125,6 +126,12 @@ export const actions: Actions = {
             .set({ addressId: newAddress.id })
             .where(eq(campingSites.id, campingSite.id));
         }
+
+        // A new version makes any open moderation review of this listing reload.
+        await db
+          .update(campingSites)
+          .set({ updatedAt: new Date() })
+          .where(eq(campingSites.id, campingSite.id));
 
         return { success: true, message: "Location updated successfully!" };
       } else {

@@ -17,8 +17,8 @@ export const GET: RequestHandler = async ({ params }) => {
   return json(amenityType);
 };
 
-export const PUT: RequestHandler = async ({ params, request, locals }) => {
-  await requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ params, request, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const body = await request.json();
   const { name, key, description, icon, displayOrder, active } = body;
@@ -48,8 +48,8 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   return json(updatedAmenityType);
 };
 
-export const DELETE: RequestHandler = async ({ params, locals }) => {
-  await requireAdmin({ locals } as any);
+export const DELETE: RequestHandler = async ({ params, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const amenityType = await db.query.amenityTypes.findFirst({
     where: eq(amenityTypes.id, params.id),
