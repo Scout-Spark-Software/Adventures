@@ -35,7 +35,9 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run E2E tests
-        run: npm run test:e2e:ci
+        # Deployed builds disable /api/auth/test-session, so signed-in tests can only
+        # run against the local dev server.
+        run: npm run test:e2e:ci ${{ inputs.base-url && '-- --project=anonymous' || '' }}
         env:
           PLAYWRIGHT_BASE_URL: ${{ inputs.base-url }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
