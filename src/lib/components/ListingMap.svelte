@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { escapeHtml } from "$lib/utils/html";
   import { onMount, onDestroy } from "svelte";
   import type L from "leaflet";
   import { TILE_LAYERS, DEFAULT_TILE_LAYER, getTileLayer, type TileLayerId } from "$lib/utils/map-tiles";
@@ -65,8 +66,8 @@
 
       marker.bindPopup(
         `<div style="min-width:140px;">
-          <p style="font-weight:700;font-size:13px;margin:0 0 6px;">${m.name}</p>
-          <a href="${m.href}" style="font-size:12px;color:${colorMap[m.color]};font-weight:600;text-decoration:none;">View Details →</a>
+          <p style="font-weight:700;font-size:13px;margin:0 0 6px;">${escapeHtml(m.name)}</p>
+          <a href="${escapeHtml(m.href)}" style="font-size:12px;color:${colorMap[m.color]};font-weight:600;text-decoration:none;">View Details →</a>
         </div>`,
         { closeButton: false, maxWidth: 220 }
       );

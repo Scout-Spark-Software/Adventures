@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jsonLdScript } from "$lib/utils/html";
   import { browser } from "$app/environment";
   import { replaceState, goto } from "$app/navigation";
   import type { PageData } from "./$types";
@@ -286,7 +287,7 @@
     <meta name="ICBM" content="{data.address.latitude}, {data.address.longitude}" />
   {/if}
   <!-- eslint-disable-next-line svelte/no-at-html-tags -->
-  {@html `<${"script"} type="application/ld+json">${JSON.stringify({
+  {@html jsonLdScript({
     "@context": "https://schema.org",
     "@type": "TouristAttraction",
     name: data.hike.name,
@@ -320,7 +321,7 @@
           },
         }
       : {}),
-  })}</${"script"}>`}
+  })}
 </svelte:head>
 
 <div class="min-h-screen bg-gray-100">
