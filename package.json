@@ -10,6 +10,7 @@
     "check:watch": "wrangler types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "lint": "prettier --check . && eslint .",
     "lint:fix": "eslint . --fix",
+    "verify": "npm run test:unit && npm run check && eslint . && npm run build",
     "format": "prettier --write .",
     "db:migrate": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",

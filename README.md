@@ -33,8 +33,10 @@ npm run dev
 
 The app deploys to Cloudflare Workers. Deploys are triggered by pushing to two branches:
 
-- **`preview`** → runs unit tests, runs DB migrations, deploys to `https://preview.adventurespark.org`, then runs e2e tests against it (`.github/workflows/deploy-preview.yml`)
-- **`main`** → runs DB migrations, deploys to `https://adventurespark.org`, then deploys the scheduler Worker (`.github/workflows/deploy-prod.yml`)
+- **`preview`** → runs checks, runs DB migrations, deploys to `https://preview.adventurespark.org`, then runs e2e tests against it (`.github/workflows/deploy-preview.yml`)
+- **`main`** → runs checks, runs DB migrations, deploys to `https://adventurespark.org`, then deploys the scheduler Worker (`.github/workflows/deploy-prod.yml`)
+
+Checks (unit tests, type check, ESLint, build) run on every pull request into `preview` or `main`, and again before a deploy; a failed check blocks the migration and the deploy. Run the same locally with `npm run verify`.
 
 Migrations run as their own CI job and gate the deploy job — a failed migration blocks the deploy. To ship a change:
 
