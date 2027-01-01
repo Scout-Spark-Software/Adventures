@@ -122,6 +122,12 @@ export const actions: Actions = {
             .where(eq(backpacking.id, entry.id));
         }
 
+        // A new version makes any open moderation review of this listing reload.
+        await db
+          .update(backpacking)
+          .set({ updatedAt: new Date() })
+          .where(eq(backpacking.id, entry.id));
+
         return { success: true, message: "Location updated successfully!" };
       } else {
         const locationData = JSON.stringify({

@@ -328,7 +328,7 @@
           },
         }
       : {}),
-  })}</${"script"}>`}
+  }).replace(/</g, "\\u003c")}</${"script"}>`}
 </svelte:head>
 
 <div class="min-h-screen bg-gray-100">

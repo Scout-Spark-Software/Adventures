@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
   import type L from "leaflet";
-  import { TILE_LAYERS, DEFAULT_TILE_LAYER, getTileLayer, type TileLayerId } from "$lib/utils/map-tiles";
+  import {
+    TILE_LAYERS,
+    DEFAULT_TILE_LAYER,
+    getTileLayer,
+    type TileLayerId,
+  } from "$lib/utils/map-tiles";
 
   export let markers: Array<{
     id: string;
@@ -46,11 +51,19 @@
     if (activeTileLayer) {
       activeTileLayer.remove();
     }
-    activeTileLayer = leaflet.tileLayer(def.url, {
-      attribution: def.attribution,
-      maxZoom: def.maxZoom,
-    }).addTo(map);
+    activeTileLayer = leaflet
+      .tileLayer(def.url, {
+        attribution: def.attribution,
+        maxZoom: def.maxZoom,
+      })
+      .addTo(map);
     activeLayerId = id;
+  }
+
+  function escapeHtml(value: string) {
+    const element = document.createElement("span");
+    element.textContent = value;
+    return element.innerHTML;
   }
 
   function renderMarkers() {
@@ -65,7 +78,7 @@
 
       marker.bindPopup(
         `<div style="min-width:140px;">
-          <p style="font-weight:700;font-size:13px;margin:0 0 6px;">${m.name}</p>
+          <p style="font-weight:700;font-size:13px;margin:0 0 6px;">${escapeHtml(m.name)}</p>
           <a href="${m.href}" style="font-size:12px;color:${colorMap[m.color]};font-weight:600;text-decoration:none;">View Details →</a>
         </div>`,
         { closeButton: false, maxWidth: 220 }
@@ -123,7 +136,11 @@
 
 <!-- Tile layer toggle -->
 <div class="mt-1.5 flex justify-end">
-  <div role="group" aria-label="Map tile layer" class="flex rounded-md overflow-hidden border border-gray-200 shadow-sm">
+  <div
+    role="group"
+    aria-label="Map tile layer"
+    class="flex rounded-md overflow-hidden border border-gray-200 shadow-sm"
+  >
     {#each TILE_LAYERS as layer (layer.id)}
       <button
         type="button"
@@ -131,8 +148,8 @@
         on:click={() => switchLayer(layer.id)}
         class="px-2.5 py-1 text-xs font-medium border-r border-gray-200 last:border-r-0 transition-colors
           {activeLayerId === layer.id
-            ? 'bg-indigo-600 text-white'
-            : 'bg-white text-gray-600 hover:bg-gray-50'}"
+          ? 'bg-indigo-600 text-white'
+          : 'bg-white text-gray-600 hover:bg-gray-50'}"
       >
         {layer.label}
       </button>

@@ -17,8 +17,8 @@ export const GET: RequestHandler = async ({ params }) => {
   return json(featureType);
 };
 
-export const PUT: RequestHandler = async ({ params, request, locals }) => {
-  await requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ params, request, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const body = await request.json();
   const { name, description, icon, displayOrder, active } = body;
@@ -47,8 +47,8 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   return json(updatedFeatureType);
 };
 
-export const DELETE: RequestHandler = async ({ params, locals }) => {
-  await requireAdmin({ locals } as any);
+export const DELETE: RequestHandler = async ({ params, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const featureType = await db.query.featureTypes.findFirst({
     where: eq(featureTypes.id, params.id),

@@ -124,6 +124,9 @@ export const actions: Actions = {
           await db.update(hikes).set({ addressId: newAddress.id }).where(eq(hikes.id, hike.id));
         }
 
+        // A new version makes any open moderation review of this listing reload.
+        await db.update(hikes).set({ updatedAt: new Date() }).where(eq(hikes.id, hike.id));
+
         return { success: true, message: "Location updated successfully!" };
       } else {
         // Regular user submits alteration for location

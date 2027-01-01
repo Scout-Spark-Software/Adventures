@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { TILE_LAYERS, DEFAULT_TILE_LAYER, getTileLayer, type TileLayerId } from "$lib/utils/map-tiles";
+  import {
+    TILE_LAYERS,
+    DEFAULT_TILE_LAYER,
+    getTileLayer,
+    type TileLayerId,
+  } from "$lib/utils/map-tiles";
 
   type Waypoint = {
     lat: number;
@@ -37,19 +42,28 @@
 
   function switchLayer(id: TileLayerId) {
     if (!map || !leaflet || id === activeLayerId) return;
-    const def = getTileLayer(id);;
+    const def = getTileLayer(id);
     if (activeTileLayer) {
       activeTileLayer.remove();
     }
-    activeTileLayer = leaflet.tileLayer(def.url, {
-      attribution: def.attribution,
-      maxZoom: def.maxZoom,
-    }).addTo(map);
+    activeTileLayer = leaflet
+      .tileLayer(def.url, {
+        attribution: def.attribution,
+        maxZoom: def.maxZoom,
+      })
+      .addTo(map);
     activeLayerId = id;
   }
 
   function emitChange() {
     waypoints = [...waypoints];
+  }
+
+  // Leaflet renders string content as HTML, so labels are passed as text nodes.
+  function asText(value: string) {
+    const element = document.createElement("span");
+    element.textContent = value;
+    return element;
   }
 
   function buildIcon(index: number) {
@@ -100,7 +114,7 @@
           keyboard: false,
         })
         .addTo(map);
-      referenceMarker.bindTooltip(referenceLabel, { permanent: false, direction: "top" });
+      referenceMarker.bindTooltip(asText(referenceLabel), { permanent: false, direction: "top" });
       // Only pan to reference if no waypoints yet
       if (waypoints.length === 0) {
         map.setView([referenceLat, referenceLng], 13);
@@ -137,7 +151,7 @@
       }
 
       const label = wp.label || `Waypoint ${i + 1}`;
-      m.bindTooltip(label, { permanent: false, direction: "top" });
+      m.bindTooltip(asText(label), { permanent: false, direction: "top" });
       drawnMarkers.push(m);
     });
 
@@ -216,7 +230,11 @@
       {/if}
 
       <!-- Tile layer toggle -->
-      <div role="group" aria-label="Map tile layer" class="flex rounded-md overflow-hidden border border-gray-200 shadow-sm">
+      <div
+        role="group"
+        aria-label="Map tile layer"
+        class="flex rounded-md overflow-hidden border border-gray-200 shadow-sm"
+      >
         {#each TILE_LAYERS as layer (layer.id)}
           <button
             type="button"
@@ -224,8 +242,8 @@
             on:click={() => switchLayer(layer.id)}
             class="px-2.5 py-1 text-xs font-medium border-r border-gray-200 last:border-r-0 transition-colors
               {activeLayerId === layer.id
-                ? 'bg-indigo-600 text-white'
-                : 'bg-white text-gray-600 hover:bg-gray-50'}"
+              ? 'bg-indigo-600 text-white'
+              : 'bg-white text-gray-600 hover:bg-gray-50'}"
           >
             {layer.label}
           </button>
