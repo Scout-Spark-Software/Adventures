@@ -27,8 +27,11 @@ export const load: PageServerLoad = async (event) => {
   const councilsRes = await event.fetch("/api/councils");
   const councils = councilsRes.ok ? await councilsRes.json() : [];
 
+  // Other members can open this form, so leave out the submitter's account ID.
+  const { createdBy: _createdBy, ...listing } = entry;
+
   return {
-    backpacking: entry,
+    backpacking: listing,
     address,
     councils,
     userRole: user.role,
@@ -89,44 +92,35 @@ export const actions: Actions = {
       if (isAdmin) {
         const addressId = entry.addressId;
 
+        const location = {
+          address: addressData,
+          city,
+          state,
+          country,
+          postalCode,
+          latitude: latitudeStr ? parseFloat(latitudeStr) : null,
+          longitude: longitudeStr ? parseFloat(longitudeStr) : null,
+        };
+        // A new version makes any open moderation review of this listing reload. It is saved
+        // in the same transaction as the address, so neither can happen without the other.
         if (addressId) {
-          await db
-            .update(addresses)
-            .set({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .where(eq(addresses.id, addressId));
+          await db.batch([
+            db.update(addresses).set(location).where(eq(addresses.id, addressId)),
+            db
+              .update(backpacking)
+              .set({ updatedAt: new Date() })
+              .where(eq(backpacking.id, entry.id)),
+          ]);
         } else {
-          const [newAddress] = await db
-            .insert(addresses)
-            .values({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .returning();
-
-          await db
-            .update(backpacking)
-            .set({ addressId: newAddress.id })
-            .where(eq(backpacking.id, entry.id));
+          const newAddressId = crypto.randomUUID();
+          await db.batch([
+            db.insert(addresses).values({ id: newAddressId, ...location }),
+            db
+              .update(backpacking)
+              .set({ addressId: newAddressId, updatedAt: new Date() })
+              .where(eq(backpacking.id, entry.id)),
+          ]);
         }
-
-        // A new version makes any open moderation review of this listing reload.
-        await db
-          .update(backpacking)
-          .set({ updatedAt: new Date() })
-          .where(eq(backpacking.id, entry.id));
 
         return { success: true, message: "Location updated successfully!" };
       } else {

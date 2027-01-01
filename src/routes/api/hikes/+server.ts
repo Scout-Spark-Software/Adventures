@@ -109,7 +109,6 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       parkingInfo: hikes.parkingInfo,
       status: hikes.status,
       featured: hikes.featured,
-      createdBy: hikes.createdBy,
       createdAt: hikes.createdAt,
       updatedAt: hikes.updatedAt,
       address: {

@@ -25,6 +25,7 @@ export const actions: Actions = {
     const councilId = formData.get("councilId");
     const unitType = formData.get("unitType");
     const unitNumber = formData.get("unitNumber");
+    const showUnitInfo = formData.get("showUnitInfo") === "on";
 
     const validUnitTypes = ["Pack", "Troop", "Crew", "Ship", "Post", ""];
     if (unitType && !validUnitTypes.includes(String(unitType))) {
@@ -42,7 +43,7 @@ export const actions: Actions = {
         councilId: councilId ? String(councilId) : null,
         unitType: unitType ? String(unitType) : null,
         unitNumber: unitNumber ? String(unitNumber).trim() : null,
-        showUnitInfo: true,
+        showUnitInfo,
         createdAt: new Date(),
         updatedAt: new Date(),
       })
@@ -52,6 +53,7 @@ export const actions: Actions = {
           councilId: councilId ? String(councilId) : null,
           unitType: unitType ? String(unitType) : null,
           unitNumber: unitNumber ? String(unitNumber).trim() : null,
+          showUnitInfo,
           updatedAt: new Date(),
         },
       });

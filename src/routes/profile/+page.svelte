@@ -217,16 +217,17 @@
                         </p>
                       </div>
                       <p class="text-xs text-stone-400">
-                        When on, your name and unit appear on submissions and reviews. Toggle off to
-                        hide this info from all your past and future posts.
+                        Off unless you turn it on. When on, your first name, last initial and unit
+                        appear on your submissions and reviews, including past ones.
                       </p>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer mt-0.5">
                       <input
                         type="checkbox"
                         name="showUnitInfo"
+                        aria-label="Display unit info publicly"
                         class="sr-only peer"
-                        checked={data.profile?.showUnitInfo ?? true}
+                        checked={data.profile?.showUnitInfo ?? false}
                       />
                       <div
                         class="w-10 h-6 bg-stone-200 peer-focus:ring-2 peer-focus:ring-emerald-400 rounded-full peer peer-checked:bg-emerald-500 peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all"

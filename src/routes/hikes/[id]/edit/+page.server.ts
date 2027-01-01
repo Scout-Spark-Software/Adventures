@@ -28,8 +28,11 @@ export const load: PageServerLoad = async (event) => {
   const councilsRes = await event.fetch("/api/councils");
   const councils = councilsRes.ok ? await councilsRes.json() : [];
 
+  // Other members can open this form, so leave out the submitter's account ID.
+  const { createdBy: _createdBy, ...listing } = hike;
+
   return {
-    hike,
+    hike: listing,
     address,
     councils,
     userRole: user.role,
@@ -91,41 +94,32 @@ export const actions: Actions = {
         // Admin updates address directly
         const addressId = hike.addressId;
 
+        const location = {
+          address: addressData,
+          city,
+          state,
+          country,
+          postalCode,
+          latitude: latitudeStr ? parseFloat(latitudeStr) : null,
+          longitude: longitudeStr ? parseFloat(longitudeStr) : null,
+        };
+        // A new version makes any open moderation review of this listing reload. It is saved
+        // in the same transaction as the address, so neither can happen without the other.
         if (addressId) {
-          // Update existing address
-          await db
-            .update(addresses)
-            .set({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .where(eq(addresses.id, addressId));
+          await db.batch([
+            db.update(addresses).set(location).where(eq(addresses.id, addressId)),
+            db.update(hikes).set({ updatedAt: new Date() }).where(eq(hikes.id, hike.id)),
+          ]);
         } else {
-          // Create new address
-          const [newAddress] = await db
-            .insert(addresses)
-            .values({
-              address: addressData,
-              city,
-              state,
-              country,
-              postalCode,
-              latitude: latitudeStr ? parseFloat(latitudeStr) : null,
-              longitude: longitudeStr ? parseFloat(longitudeStr) : null,
-            })
-            .returning();
-
-          // Link to hike
-          await db.update(hikes).set({ addressId: newAddress.id }).where(eq(hikes.id, hike.id));
+          const newAddressId = crypto.randomUUID();
+          await db.batch([
+            db.insert(addresses).values({ id: newAddressId, ...location }),
+            db
+              .update(hikes)
+              .set({ addressId: newAddressId, updatedAt: new Date() })
+              .where(eq(hikes.id, hike.id)),
+          ]);
         }
-
-        // A new version makes any open moderation review of this listing reload.
-        await db.update(hikes).set({ updatedAt: new Date() }).where(eq(hikes.id, hike.id));
 
         return { success: true, message: "Location updated successfully!" };
       } else {

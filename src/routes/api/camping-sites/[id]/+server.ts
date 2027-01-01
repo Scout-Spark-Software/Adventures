@@ -5,9 +5,7 @@ import {
   campingSites,
   addresses,
   ratingAggregates,
-  files,
   councils,
-  moderationQueue,
   tripCompletions,
 } from "$lib/db/schemas";
 import { eq, sql, and } from "drizzle-orm";
@@ -17,6 +15,7 @@ import { deleteFile } from "$lib/storage/blob";
 import { getAttribution } from "$lib/server/attribution";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { recomputeCompletionStats } from "$lib/server/completions";
+import { deleteListingRecords } from "$lib/server/delete-listing";
 
 export const GET: RequestHandler = async ({ params, locals }) => {
   const rows = await db
@@ -93,9 +92,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Camping site not found");
   }
 
+  // The submitter's account ID is only needed here; it is not part of the response.
+  const { createdBy, ...listing } = campingSite;
+
   // Normalize LEFT JOIN results: null out nested objects when join missed
   const result = {
-    ...campingSite,
+    ...listing,
     address: campingSite.address?.id != null ? campingSite.address : null,
     council: campingSite.council?.id != null ? campingSite.council : null,
     ratingAggregate:
@@ -108,7 +110,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(campingSite.createdBy);
+  const attribution = await getAttribution(createdBy);
   const resultWithAttribution = {
     ...result,
     submitterName: attribution.displayName,
@@ -217,27 +219,6 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(403, "Not authorized to delete this camping site");
   }
 
-  // Delete associated files from R2 and DB
-  const entityFiles = await db.query.files.findMany({
-    where: eq(files.entityId, campingSite.id),
-  });
-
-  const deleteResults = await Promise.allSettled(
-    entityFiles.map((f) => {
-      const pathname = new URL(f.fileUrl).pathname;
-      return deleteFile(pathname);
-    })
-  );
-  deleteResults.forEach((result, i) => {
-    if (result.status === "rejected") {
-      console.error(`Failed to delete blob for file ${entityFiles[i].id}:`, result.reason);
-    }
-  });
-
-  if (entityFiles.length > 0) {
-    await db.delete(files).where(eq(files.entityId, campingSite.id));
-  }
-
   // Capture which users logged completions against this camping site before
   // the delete cascades away their trip_completions rows, so lifetime totals
   // can be recomputed afterward instead of going stale.
@@ -246,15 +227,17 @@ export const DELETE: RequestHandler = async (event) => {
     .from(tripCompletions)
     .where(eq(tripCompletions.campingSiteId, campingSite.id));
 
-  await db.delete(campingSites).where(eq(campingSites.id, campingSite.id));
-  await db
-    .delete(moderationQueue)
-    .where(
-      and(
-        eq(moderationQueue.entityType, "camping_site"),
-        eq(moderationQueue.entityId, campingSite.id)
-      )
-    );
+  const fileUrls = await deleteListingRecords("camping_site", campingSite.id);
+
+  // Storage goes last, so a failed database delete never leaves a listing without its photos.
+  const deleteResults = await Promise.allSettled(
+    fileUrls.map((url) => deleteFile(new URL(url).pathname))
+  );
+  deleteResults.forEach((result, i) => {
+    if (result.status === "rejected") {
+      console.error(`Failed to delete blob ${fileUrls[i]}:`, result.reason);
+    }
+  });
 
   for (const u of affectedUsers) {
     try {

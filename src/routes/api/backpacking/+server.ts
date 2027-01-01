@@ -117,7 +117,6 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       waypoints: backpacking.waypoints,
       status: backpacking.status,
       featured: backpacking.featured,
-      createdBy: backpacking.createdBy,
       createdAt: backpacking.createdAt,
       updatedAt: backpacking.updatedAt,
       address: {
