@@ -1,6 +1,10 @@
 name: E2E Tests
 
 on:
+  # PRs into preview run against a local dev server (base-url is empty).
+  pull_request:
+    branches:
+      - preview
   workflow_call:
     inputs:
       base-url:
