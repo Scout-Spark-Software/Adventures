@@ -1,6 +1,16 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures/base-test";
 
 test.describe("Moderation queue", () => {
+  // Record in the CI log which queue item a test acted on
+  test.beforeEach(async ({ page }) => {
+    page.on("response", (response) => {
+      const request = response.request();
+      if (request.method() !== "GET" && request.url().includes("/api/")) {
+        console.log(request.method(), request.url(), request.postData(), response.status());
+      }
+    });
+  });
+
   test("admin can view the moderation queue", async ({ page }) => {
     await page.goto("/admin/moderation");
     await expect(page.locator("h1")).toHaveText("Moderation Queue");

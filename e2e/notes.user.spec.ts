@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures/base-test';
-import { getHikeId } from './fixtures/helpers';
+import { getHikeId, getHikeUuid } from './fixtures/helpers';
 
 /**
  * Notes tests interact with the NotesSection component on the "My Notes" tab.
@@ -8,26 +8,12 @@ import { getHikeId } from './fixtures/helpers';
 
 test.describe('Notes – authenticated user', () => {
   test.beforeEach(async ({ page }) => {
-    // Clean up any existing notes for the test hike via the Notes tab
-    const hikeId = getHikeId();
-    await page.goto(`/hikes/${hikeId}`);
-    await page.waitForLoadState('load');
-
-    // Navigate to the My Notes tab
-    await page.locator('#tab-notes').click({ force: true });
-    await page.waitForLoadState('load');
-
-    // Delete all existing notes
-    let deleteButtons = await page.getByRole('button', { name: 'Delete' }).all();
-    while (deleteButtons.length > 0) {
-      await deleteButtons[0].click();
-      // Handle the confirmation modal
-      const modal = page.locator('.fixed.inset-0').filter({ hasText: 'Delete Note?' });
-      await modal.waitFor({ state: 'visible', timeout: 3000 });
-      await modal.getByRole('button', { name: 'Delete' }).click();
-      await page.waitForLoadState('load');
-      // Refresh the list of delete buttons
-      deleteButtons = await page.getByRole('button', { name: 'Delete' }).all();
+    // Clean up through the API: the list in the UI may not have loaded yet when read
+    const hikeId = await getHikeUuid(page.request);
+    const response = await page.request.get(`/api/notes?hike_id=${hikeId}`);
+    expect(response.ok()).toBeTruthy();
+    for (const note of await response.json()) {
+      expect((await page.request.delete(`/api/notes/${note.id}`)).ok()).toBeTruthy();
     }
   });
 
