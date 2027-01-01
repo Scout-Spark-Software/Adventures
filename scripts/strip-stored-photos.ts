@@ -15,6 +15,7 @@ import { relative, resolve } from "node:path";
 import {
   GetObjectCommand,
   ListObjectsV2Command,
+  NoSuchKey,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -50,28 +51,47 @@ const store: ObjectStore = {
     return keys;
   },
   async get(key) {
-    const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    let object;
+    try {
+      object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    } catch (error) {
+      if (error instanceof NoSuchKey) return null;
+      throw error;
+    }
     return {
       body: await object.Body!.transformToByteArray(),
       contentType: object.ContentType,
       cacheControl: object.CacheControl,
       contentDisposition: object.ContentDisposition,
       metadata: object.Metadata,
+      etag: object.ETag,
     };
   },
   async put(key, object) {
-    await client.send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: key,
-        Body: object.body,
-        ContentLength: object.body.length,
-        ContentType: object.contentType,
-        CacheControl: object.cacheControl,
-        ContentDisposition: object.contentDisposition,
-        Metadata: object.metadata,
-      })
-    );
+    // Without an ETag the write would be unconditional and could bring back a deleted photo.
+    if (!object.etag) throw new Error(`No ETag for ${key}`);
+    try {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          IfMatch: object.etag,
+          Body: object.body,
+          ContentLength: object.body.length,
+          ContentType: object.contentType,
+          CacheControl: object.cacheControl,
+          ContentDisposition: object.contentDisposition,
+          Metadata: object.metadata,
+        })
+      );
+    } catch (error) {
+      // Replaced (412) or deleted (412 or 404) since it was read.
+      const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+        ?.httpStatusCode;
+      if (status === 412 || status === 404) return false;
+      throw error;
+    }
+    return true;
   },
 };
 
