@@ -7,7 +7,11 @@ export const userProfiles = pgTable("user_profiles", {
   councilId: uuid("council_id").references(() => councils.id),
   unitType: text("unit_type"),
   unitNumber: text("unit_number"),
-  showUnitInfo: boolean("show_unit_info").default(true).notNull(),
+  // Opt-in: a member's name and unit are public only if they turn this on.
+  showUnitInfo: boolean("share_unit_publicly").default(false).notNull(),
+  // The old opt-out column. Nothing reads it; it stays so that `drizzle-kit push`
+  // only has to add a column.
+  legacyShowUnitInfo: boolean("show_unit_info").default(true).notNull(),
   shareCompletionStats: boolean("share_completion_stats").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
