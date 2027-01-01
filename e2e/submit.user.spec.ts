@@ -24,6 +24,10 @@ test.describe('Submit adventure – authenticated user', () => {
     // The SuccessAnimation overlay appears with "Success!" heading
     await expect(page.locator('h3.success-text')).toContainText('Success!');
     await expect(page.locator('text=Your hike has been submitted for review!')).toBeVisible();
+
+    // The redirect must land on the new (still pending) entry, not a 404
+    await page.waitForURL(/\/hikes\/test-/);
+    await expect(page.getByRole('heading', { name: 'Test Hike E2E' }).first()).toBeVisible();
   });
 
   test('submits a new camping site and shows success state', async ({ page }) => {
@@ -61,6 +65,10 @@ test.describe('Submit adventure – authenticated user', () => {
     // The SuccessAnimation overlay appears with "Success!" heading
     await expect(page.locator('h3.success-text')).toContainText('Success!');
     await expect(page.locator('text=Your camping site has been submitted for review!')).toBeVisible();
+
+    // The redirect must land on the new (still pending) entry, not a 404
+    await page.waitForURL(/\/camping\/test-/);
+    await expect(page.getByRole('heading', { name: 'Test Camping Site E2E' }).first()).toBeVisible();
   });
 });
 
@@ -76,7 +84,7 @@ test.afterAll(async () => {
     if (hikesRes.ok()) {
       const { data } = await hikesRes.json();
       for (const hike of (data ?? []).filter((h: { name: string }) => h.name === 'Test Hike E2E')) {
-        await adminContext.delete(`/api/hikes/${hike.id}`);
+        await adminContext.delete(`/api/hikes/${hike.slug}`);
       }
     }
 
@@ -84,7 +92,7 @@ test.afterAll(async () => {
     if (campingRes.ok()) {
       const { data } = await campingRes.json();
       for (const site of (data ?? []).filter((s: { name: string }) => s.name === 'Test Camping Site E2E')) {
-        await adminContext.delete(`/api/camping-sites/${site.id}`);
+        await adminContext.delete(`/api/camping-sites/${site.slug}`);
       }
     }
   } finally {
