@@ -35,7 +35,7 @@ Changes move from a pull request to preview to production, and each step has to 
 
 1. **Pull request into `preview`.** Checks run: unit tests, type check, ESLint, migrations match the schema, build.
 2. **Merge into `preview`.** Checks run again, then database migrations, the deploy to `https://preview.adventurespark.org`, a smoke test and the browser tests.
-3. **Pull request from `preview` into `main`.** The release gate passes only if that commit's preview deploy succeeded. Add the `hotfix` label to skip it in an emergency.
+3. **Pull request from `preview` into `main`.** The release gate passes only if that commit's preview deploy succeeded and `main` has no changes that `preview` lacks (after a hotfix, merge `main` into `preview`). Add the `hotfix` label to skip it in an emergency.
 4. **Merge into `main`.** Checks run, then one release job: build, migrations, deploy, smoke test, and the scheduler Worker. If the smoke test fails, the previous Worker version is restored.
 
 Run the checks locally with `npm run verify`.
