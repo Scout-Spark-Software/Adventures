@@ -31,7 +31,6 @@
     currentPath === "/profile" ||
     currentPath === "/essentials" ||
     currentPath === "/login" ||
-    currentPath === "/signup" ||
      
     currentPath.startsWith("/admin");
 
