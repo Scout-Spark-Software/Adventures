@@ -8,16 +8,27 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# Never cancel or overlap a production release.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   checks:
     name: Checks
     uses: ./.github/workflows/checks.yml
 
-  migrate:
-    name: Run DB migrations
+  # One job, so that approving the `production` environment is a single click.
+  release:
+    name: Release to production
     needs: checks
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: https://www.adventurespark.org
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
       - name: Checkout code
@@ -31,63 +42,36 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Build before migrating, so a broken build leaves the database untouched.
+      - name: Build
+        run: npm run build
+        env:
+          NODE_ENV: production
 
       - name: Run migrations
         run: npm run db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-  deploy:
-    name: Deploy to Cloudflare Workers (production)
-    runs-on: ubuntu-latest
-    environment: production
-    needs: migrate
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
-        env:
-          NODE_ENV: production
+      - name: Record the live version
+        id: live
+        run: |
+          status=$(npx wrangler deployments status --json)
+          version=$(echo "$status" | jq -er '.versions | max_by(.percentage) | .version_id')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to Cloudflare Workers
+        id: deploy
         run: npx wrangler deploy
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
-  deploy-scheduler:
-    name: Deploy Scheduler Worker
-    runs-on: ubuntu-latest
-    environment: production
-    needs: deploy
+      - name: Smoke test
+        run: bash scripts/smoke-test.sh https://www.adventurespark.org
 
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
+      # Restores the code only. Migrations stay applied, so they must not break the previous version.
+      - name: Roll back
+        if: failure() && steps.deploy.outcome != 'skipped'
+        run: npx wrangler rollback "${{ steps.live.outputs.version }}" --yes --message "Failed release ${{ github.sha }}"
 
       - name: Deploy scheduler Worker
         run: npx wrangler deploy --config workers/scheduler/wrangler.toml
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

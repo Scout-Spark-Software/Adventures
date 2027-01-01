@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR replaces its running check; deploy runs are never cancelled.
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -39,6 +44,9 @@ jobs:
 
       - name: ESLint
         run: npx eslint .
+
+      - name: Database migrations match the schema
+        run: npm run db:check
 
       - name: Build
         run: npm run build

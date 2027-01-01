@@ -8,6 +8,11 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# One preview release at a time; a newer push waits for the one in progress.
+concurrency:
+  group: deploy-preview
+  cancel-in-progress: false
+
 jobs:
   checks:
     name: Checks
@@ -80,3 +85,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Smoke test
+        run: bash scripts/smoke-test.sh https://preview.adventurespark.org
