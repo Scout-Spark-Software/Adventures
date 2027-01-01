@@ -10,4 +10,11 @@ test.describe("Sign up", () => {
     // The required checkbox keeps the browser on this page.
     await expect(page).toHaveURL(/\/signup$/);
   });
+
+  test("sends a confirmed adult to WorkOS", async ({ request }) => {
+    // Not followed, so CI does not depend on reaching WorkOS
+    const response = await request.get("/signup?adult=yes", { maxRedirects: 0 });
+    expect(response.status()).toBe(302);
+    expect(response.headers()["location"] ?? "").toMatch(/workos\.com|authkit\.app/);
+  });
 });

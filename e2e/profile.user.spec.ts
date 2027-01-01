@@ -22,6 +22,21 @@ test.describe("Profile page", () => {
     await expect(page.locator("text=Unit info saved!")).toBeVisible();
   });
 
+  test("unit info sharing can be turned on and off, and stays that way", async ({ page }) => {
+    await page.goto("/profile");
+    const box = page.locator('input[name="showUnitInfo"]');
+    const toggle = page.locator('label:has(input[name="showUnitInfo"])');
+
+    for (const wanted of [true, false]) {
+      if ((await box.isChecked()) !== wanted) await toggle.click();
+      await page.click('button[type="submit"]:has-text("Save Unit Info")');
+      await expect(page.locator("text=Unit info saved!")).toBeVisible();
+
+      await page.reload();
+      await expect(box).toBeChecked({ checked: wanted });
+    }
+  });
+
   // Passwords are changed through an emailed reset link. The button is not clicked
   // because that would send a real email.
   test("security tab offers a password reset email", async ({ page }) => {
