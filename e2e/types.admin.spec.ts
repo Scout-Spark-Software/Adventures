@@ -37,8 +37,7 @@ test.describe("Type management", () => {
   });
 
   test("admin can add a new amenity type", async ({ page }) => {
-    // Wait for hydration: a click before the dev server's scripts load does nothing
-    await page.goto("/admin/types", { waitUntil: "networkidle" });
+    await page.goto("/admin/types");
 
     // Switch to Camping Amenities tab
     await page.click("button:has-text('Camping Amenities')");
@@ -61,8 +60,7 @@ test.describe("Type management", () => {
   });
 
   test("admin can delete the test amenity type", async ({ page }) => {
-    // Wait for hydration: a click before the dev server's scripts load does nothing
-    await page.goto("/admin/types", { waitUntil: "networkidle" });
+    await page.goto("/admin/types");
 
     // Switch to Camping Amenities tab
     await page.click("button:has-text('Camping Amenities')");

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { browser } from "$app/environment";
-  import { replaceState, goto } from "$app/navigation";
+  import { afterNavigate, replaceState, goto } from "$app/navigation";
+  import { tick } from "svelte";
   import type { PageData } from "./$types";
   import FavoriteButton from "$lib/components/FavoriteButton.svelte";
   import LogCompletionButton from "$lib/components/LogCompletionButton.svelte";
@@ -80,7 +81,15 @@
   $: nonImageFiles = files.filter((f) => f.fileType !== "image");
 
   // Update URL when tab changes
-  $: if (browser) {
+  // replaceState throws until the router has started, which is just after the first
+  // afterNavigate callbacks run
+  let routerReady = false;
+  afterNavigate(async () => {
+    await tick();
+    routerReady = true;
+  });
+
+  $: if (browser && routerReady) {
     const newHash = `#${activeTab}`;
     if (window.location.hash !== newHash) {
       replaceState(newHash, {});

@@ -1,9 +1,19 @@
 import { test, expect } from './fixtures/base-test';
 
 test.describe('Logout – authenticated user', () => {
+  // Logging out revokes the session, so sign in separately instead of using the one
+  // that the other tests share
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test.beforeEach(async ({ page }) => {
+    const response = await page.request.post('/api/auth/test-session', {
+      data: { email: process.env.TEST_USER_EMAIL, password: process.env.TEST_USER_PASSWORD },
+    });
+    expect(response.ok()).toBeTruthy();
+  });
+
   test('logs out and returns to homepage without authenticated nav', async ({ page }) => {
-    // Wait for hydration: a click before the dev server's scripts load does nothing
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/');
 
     // The user dropdown button is visible when authenticated (aria-haspopup="true")
     const userMenuButton = page.locator('button[aria-haspopup="true"]');
