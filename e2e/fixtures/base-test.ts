@@ -17,6 +17,10 @@ export const test = base.extend<{ page: import('@playwright/test').Page }>({
     await page.route('**termly.io**', (route) => route.abort());
     await page.route('**googlesyndication.com**', (route) => route.abort());
     await page.route('**googletagmanager.com**', (route) => route.abort());
+    // Wait for hydration on every navigation: a click before the dev server's scripts
+    // load does nothing
+    const goto = page.goto.bind(page);
+    page.goto = (url, options) => goto(url, { waitUntil: 'networkidle', ...options });
     await use(page);
   },
 });

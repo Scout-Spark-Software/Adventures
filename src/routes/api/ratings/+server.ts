@@ -216,7 +216,7 @@ async function updateRatingAggregates(
       INSERT INTO rating_aggregates (hike_id, average_rating, total_ratings, total_reviews)
       SELECT
         ${hikeId}::uuid,
-        CAST(AVG(rating::numeric) AS text),
+        CAST(AVG(rating::numeric) AS numeric(3,2)),
         COUNT(*)::integer,
         COUNT(review_text)::integer
       FROM ratings
@@ -231,7 +231,7 @@ async function updateRatingAggregates(
       INSERT INTO rating_aggregates (camping_site_id, average_rating, total_ratings, total_reviews)
       SELECT
         ${campingSiteId}::uuid,
-        CAST(AVG(rating::numeric) AS text),
+        CAST(AVG(rating::numeric) AS numeric(3,2)),
         COUNT(*)::integer,
         COUNT(review_text)::integer
       FROM ratings
@@ -246,7 +246,7 @@ async function updateRatingAggregates(
       INSERT INTO rating_aggregates (backpacking_id, average_rating, total_ratings, total_reviews)
       SELECT
         ${backpackingId}::uuid,
-        CAST(AVG(rating::numeric) AS text),
+        CAST(AVG(rating::numeric) AS numeric(3,2)),
         COUNT(*)::integer,
         COUNT(review_text)::integer
       FROM ratings
