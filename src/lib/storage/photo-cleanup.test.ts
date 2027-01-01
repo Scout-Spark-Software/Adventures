@@ -2,7 +2,15 @@ import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { apply, backup, restore, scan, type ObjectStore, type StoredObject } from "./photo-cleanup";
+import {
+  apply,
+  backup,
+  isInside,
+  restore,
+  scan,
+  type ObjectStore,
+  type StoredObject,
+} from "./photo-cleanup";
 
 // A minimal JPEG, with or without a comment segment for the cleanup to remove.
 const jpeg = (comment?: string) =>
@@ -109,5 +117,18 @@ describe("stored photo cleanup", () => {
     await writeFile(join(dir, file), "damaged");
     await expect(apply(store, dir, "b")).rejects.toThrow("damaged");
     expect(objects.get("hikes/1/a.jpg")!.body).toEqual(jpeg("secret"));
+  });
+});
+
+describe("backup folder check", () => {
+  it.each([
+    ["/repo", true],
+    ["/repo/backups", true],
+    ["/repo/..photos", true],
+    ["/repo-backups", false],
+    ["/elsewhere/..photos", false],
+    ["/", false],
+  ])("%s inside the repository: %s", (path, inside) => {
+    expect(isInside("/repo/", path)).toBe(inside);
   });
 });

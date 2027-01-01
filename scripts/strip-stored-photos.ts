@@ -11,7 +11,8 @@
  * originals, location data included: keep it private and outside the repository.
  * After apply or restore, purge the Cloudflare cache, since photos are cached for a year.
  */
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   GetObjectCommand,
   ListObjectsV2Command,
@@ -19,7 +20,14 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { apply, backup, restore, scan, type ObjectStore } from "../src/lib/storage/photo-cleanup";
+import {
+  apply,
+  backup,
+  isInside,
+  restore,
+  scan,
+  type ObjectStore,
+} from "../src/lib/storage/photo-cleanup";
 
 const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME } = process.env;
 
@@ -102,7 +110,8 @@ if (command === "scan") {
   console.log(await scan(store));
 } else if (["backup", "apply", "restore"].includes(command) && folder) {
   const dir = resolve(folder);
-  if (!relative(process.cwd(), dir).startsWith("..")) {
+  // The checkout this script is in, wherever it is run from.
+  if (isInside(fileURLToPath(new URL("..", import.meta.url)), dir)) {
     console.error("Choose a backup folder outside the repository.");
     process.exit(1);
   }

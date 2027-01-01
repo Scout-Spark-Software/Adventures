@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { stripImageMetadata } from "./image-metadata";
 
 export interface StoredObject {
@@ -35,6 +35,12 @@ interface BackupEntry extends Omit<StoredObject, "body" | "etag"> {
 interface Manifest {
   bucket: string;
   objects: Record<string, BackupEntry>;
+}
+
+/** Whether `path` is `folder` or anywhere under it. A name such as "..photos" is still inside. */
+export function isInside(folder: string, path: string): boolean {
+  const rel = relative(folder, path);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
