@@ -1,16 +1,6 @@
 import { test, expect } from "./fixtures/base-test";
 
 test.describe("Moderation queue", () => {
-  // Record in the CI log which queue item a test acted on
-  test.beforeEach(async ({ page }) => {
-    page.on("response", (response) => {
-      const request = response.request();
-      if (request.method() !== "GET" && request.url().includes("/api/")) {
-        console.log(request.method(), request.url(), request.postData(), response.status());
-      }
-    });
-  });
-
   test("admin can view the moderation queue", async ({ page }) => {
     await page.goto("/admin/moderation");
     await expect(page.locator("h1")).toHaveText("Moderation Queue");
@@ -30,7 +20,15 @@ test.describe("Moderation queue", () => {
     // Accept the confirm dialog
     page.on("dialog", (dialog) => dialog.accept());
 
+    // Wait for the server's answer: ending the test at the click can cancel the request
+    const responsePromise = page.waitForResponse(
+      (r) => r.url().includes("/api/moderation") && r.request().method() === "POST"
+    );
     await approveButton.click();
+    const response = await responsePromise;
+    // Record in the CI log which queue item was acted on
+    console.log("approve", response.request().postData(), response.status());
+    expect(response.ok()).toBeTruthy();
 
     // After approval the item is removed; either the queue shrinks or shows empty
     // Just verify no unhandled error appears — the page should still be functional
@@ -49,7 +47,15 @@ test.describe("Moderation queue", () => {
 
     page.on("dialog", (dialog) => dialog.accept());
 
+    // Wait for the server's answer: ending the test at the click can cancel the request
+    const responsePromise = page.waitForResponse(
+      (r) => r.url().includes("/api/moderation") && r.request().method() === "POST"
+    );
     await rejectButton.click();
+    const response = await responsePromise;
+    // Record in the CI log which queue item was acted on
+    console.log("reject", response.request().postData(), response.status());
+    expect(response.ok()).toBeTruthy();
 
     await expect(page.locator("h1")).toHaveText("Moderation Queue");
   });
