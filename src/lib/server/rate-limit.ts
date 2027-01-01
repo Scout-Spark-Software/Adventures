@@ -1,4 +1,5 @@
 import type { RequestEvent } from "@sveltejs/kit";
+import { env } from "$env/dynamic/private";
 
 /**
  * Shape of Cloudflare's native Rate Limiting binding (`env.RATE_LIMITER_*`).
@@ -211,9 +212,18 @@ export async function checkRateLimit(event: RequestEvent, tier: Tier): Promise<R
     return { allowed: true };
   }
 
+  // The browser tests share one user and write faster than the real limits allow,
+  // so Playwright switches off all but the image limit (which one test checks).
+  // import.meta.env.DEV is false in every build, so this cannot apply when deployed.
+  if (import.meta.env.DEV && tier !== "image" && env.E2E_RELAXED_RATE_LIMITS === "1") {
+    return { allowed: true };
+  }
+
   const bindingName = TIER_BINDING_NAME[tier];
-  const env = event.platform?.env as Record<string, RateLimiterBinding | undefined> | undefined;
-  const binding = env?.[bindingName];
+  const bindings = event.platform?.env as
+    | Record<string, RateLimiterBinding | undefined>
+    | undefined;
+  const binding = bindings?.[bindingName];
 
   if (!binding) {
     console.warn("rate_limit_fail_open", { tier, reason: `${bindingName} binding unavailable` });
