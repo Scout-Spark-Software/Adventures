@@ -21,6 +21,38 @@
     return null;
   }
 
+  function formatAlterationValue(value: string | null | undefined, field: string) {
+    if (value === null || value === undefined || value === "") return "Not set";
+    if (field === "location") {
+      try {
+        const parsed = JSON.parse(value);
+        const location = "location" in parsed ? parsed.location : parsed;
+        if (!location) return "Not set";
+        return (
+          [
+            [location.address, location.city, location.state, location.postalCode, location.country]
+              .filter(Boolean)
+              .join(", "),
+            location.latitude != null && location.longitude != null
+              ? `${location.latitude}, ${location.longitude}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n") || "Not set"
+        );
+      } catch {
+        return value;
+      }
+    }
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return JSON.stringify(parsed, null, 2);
+    } catch {
+      // Plain text values are not JSON.
+    }
+    return value;
+  }
+
   export let data: PageData;
 
   let processingItems = new Set<string>();
@@ -88,7 +120,8 @@
   async function moderateItem(
     entityType: string,
     entityId: string,
-    status: "approved" | "rejected"
+    status: "approved" | "rejected",
+    expectedUpdatedAt?: string
   ) {
     const action = status === "approved" ? "approve" : "reject";
     if (!confirm(`Are you sure you want to ${action} this item?`)) return;
@@ -105,7 +138,7 @@
       const response = await fetch("/api/moderation", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ entityType, entityId, status }),
+        body: JSON.stringify({ entityType, entityId, status, expectedUpdatedAt }),
       });
 
       if (!response.ok) {
@@ -217,14 +250,26 @@
               <!-- Action buttons -->
               <div class="flex shrink-0 items-center gap-2">
                 <button
-                  on:click={() => moderateItem(item.entityType, item.entityId, "approved")}
+                  on:click={() =>
+                    moderateItem(
+                      item.entityType,
+                      item.entityId,
+                      "approved",
+                      item.entity?.updatedAt
+                    )}
                   disabled={processingItems.has(key)}
                   class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-emerald-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {processingItems.has(key) ? "..." : "Approve"}
                 </button>
                 <button
-                  on:click={() => moderateItem(item.entityType, item.entityId, "rejected")}
+                  on:click={() =>
+                    moderateItem(
+                      item.entityType,
+                      item.entityId,
+                      "rejected",
+                      item.entity?.updatedAt
+                    )}
                   disabled={processingItems.has(key)}
                   class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-red-950 bg-red-400 hover:bg-red-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
@@ -242,6 +287,45 @@
                 {/if}
               </div>
             </div>
+
+            {#if item.entity && item.entityType === "alteration"}
+              <div class="mb-4 rounded-lg border border-white/10 bg-black/10 p-4">
+                {#if item.target}
+                  <a
+                    href={entityUrl({ entityType: item.target.entityType, entity: item.target })}
+                    class="text-emerald-300 hover:underline text-sm font-medium"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >{item.target.name} <ExternalLink size={12} class="inline" /></a
+                  >
+                {:else}
+                  <p class="text-amber-300 text-sm">Target listing is missing or invalid.</p>
+                {/if}
+                <p class="mt-2 text-xs uppercase tracking-wide text-stone-400">
+                  {item.entity.fieldName}
+                </p>
+                <div class="mt-2 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <p class="mb-1 text-xs text-stone-400">Recorded value</p>
+                    <p class="whitespace-pre-wrap break-words text-sm text-stone-300">
+                      {formatAlterationValue(item.entity.oldValue, item.entity.fieldName)}
+                    </p>
+                  </div>
+                  <div>
+                    <p class="mb-1 text-xs text-emerald-300">Proposed value</p>
+                    <p class="whitespace-pre-wrap break-words text-sm text-stone-100">
+                      {formatAlterationValue(item.entity.newValue, item.entity.fieldName)}
+                    </p>
+                  </div>
+                </div>
+                {#if item.entity.reason}
+                  <p class="mt-3 text-xs text-stone-400">Reason</p>
+                  <p class="whitespace-pre-wrap break-words text-sm text-stone-300">
+                    {item.entity.reason}
+                  </p>
+                {/if}
+              </div>
+            {/if}
 
             {#if item.entity}
               <!-- Metadata pills -->
