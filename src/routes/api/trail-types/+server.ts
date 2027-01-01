@@ -25,8 +25,8 @@ export const GET: RequestHandler = async ({ url }) => {
   });
 };
 
-export const POST: RequestHandler = async ({ request, locals }) => {
-  await requireAdmin({ locals } as any);
+export const POST: RequestHandler = async ({ request, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const body = await request.json();
   const { name, key, description, icon, displayOrder, active } = body;

@@ -5,8 +5,8 @@ import { workos, workosConfig } from "$lib/server/workos";
 
 const VALID_ROLES = ["admin", "member"];
 
-export const PUT: RequestHandler = async ({ params, request, locals }) => {
-  await requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ params, request, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const { role } = await request.json();
 

@@ -40,6 +40,8 @@ export default defineConfig({
     ? undefined
     : {
         command: 'npm run dev',
+        // Lifts all but the image rate limit on the local dev server (see rate-limit.ts)
+        env: { E2E_RELAXED_RATE_LIMITS: '1' },
         url: 'http://localhost:5173',
         reuseExistingServer: !process.env.CI,
         timeout: 60000,

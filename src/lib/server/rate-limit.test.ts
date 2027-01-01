@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
 import { ROUTE_TIERS, checkRateLimit, resolveTier, type Tier } from "./rate-limit";
+
+const privateEnv = vi.hoisted(() => ({}) as Record<string, string | undefined>);
+vi.mock("$env/dynamic/private", () => ({ env: privateEnv }));
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
@@ -177,5 +180,34 @@ describe("ROUTE_TIERS completeness", () => {
     for (const tier of Object.values(ROUTE_TIERS)) {
       expect(validTiers).toContain(tier);
     }
+  });
+});
+
+describe("relaxed limits for browser tests", () => {
+  afterEach(() => {
+    delete privateEnv.E2E_RELAXED_RATE_LIMITS;
+    vi.unstubAllEnvs();
+  });
+
+  async function secondRequest(tier: Exclude<Tier, "exempt">) {
+    const event = createEvent({ tier, binding: createFakeBinding({ denyAfter: 1 }) });
+    await checkRateLimit(event, tier);
+    return checkRateLimit(event, tier);
+  }
+
+  it("lifts the write limit on the dev server when switched on", async () => {
+    privateEnv.E2E_RELAXED_RATE_LIMITS = "1";
+    expect(await secondRequest("write")).toEqual({ allowed: true });
+  });
+
+  it("keeps the image limit when switched on", async () => {
+    privateEnv.E2E_RELAXED_RATE_LIMITS = "1";
+    expect(await secondRequest("image")).toEqual({ allowed: false });
+  });
+
+  it("cannot be switched on in a build", async () => {
+    privateEnv.E2E_RELAXED_RATE_LIMITS = "1";
+    vi.stubEnv("DEV", false);
+    expect(await secondRequest("write")).toEqual({ allowed: false });
   });
 });

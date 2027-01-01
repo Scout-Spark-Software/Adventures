@@ -1,6 +1,17 @@
 import { test, expect } from './fixtures/base-test';
 
 test.describe('Logout – authenticated user', () => {
+  // Logging out revokes the session, so sign in separately instead of using the one
+  // that the other tests share
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test.beforeEach(async ({ page }) => {
+    const response = await page.request.post('/api/auth/test-session', {
+      data: { email: process.env.TEST_USER_EMAIL, password: process.env.TEST_USER_PASSWORD },
+    });
+    expect(response.ok()).toBeTruthy();
+  });
+
   test('logs out and returns to homepage without authenticated nav', async ({ page }) => {
     await page.goto('/');
 

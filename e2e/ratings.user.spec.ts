@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures/base-test';
-import { getHikeId } from './fixtures/helpers';
+import { getHikeId, getHikeUuid } from './fixtures/helpers';
 
 /**
  * Ratings are upsert — submitting a second rating on the same hike just updates it.
@@ -8,26 +8,10 @@ import { getHikeId } from './fixtures/helpers';
 
 test.describe('Ratings – authenticated user', () => {
   test.beforeEach(async ({ page }) => {
-    // Delete any existing rating so each test starts from a fresh state
-    const hikeId = getHikeId();
-    // Use the API directly to clean up
-    await page.goto(`/hikes/${hikeId}#reviews`);
-    await page.waitForLoadState('load');
-
-    // Click the Reviews tab to ensure the component is mounted
-    await page.locator('#tab-reviews').dispatchEvent('click');
-    await page.waitForLoadState('load');
-
-    // If there is an existing rating, delete it — look inside the "Your Rating" card
-    const yourRatingCard = page.locator('.bg-indigo-50');
-    const deleteBtn = yourRatingCard.getByRole('button', { name: 'Delete' });
-    if (await deleteBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await deleteBtn.click();
-      // Confirm the delete modal
-      const confirmModal = page.locator('.fixed.inset-0').filter({ hasText: 'Delete Rating?' });
-      await confirmModal.getByRole('button', { name: 'Delete' }).click();
-      await page.waitForLoadState('load');
-    }
+    // Delete any existing rating through the API so each test starts fresh
+    const hikeId = await getHikeUuid(page.request);
+    const response = await page.request.delete(`/api/ratings?hike_id=${hikeId}`);
+    expect([200, 404]).toContain(response.status());
   });
 
   test('submits a star-only rating on a hike', async ({ page }) => {
@@ -112,7 +96,7 @@ test.describe('Ratings – authenticated user', () => {
     // Wait for the reviews section to refresh (ReviewsTab re-fetches after saved event)
     await page.waitForLoadState('load');
 
-    // The review text should appear somewhere on the page (in the reviews list)
-    await expect(page.getByText(reviewText)).toBeVisible({ timeout: 10000 });
+    // The review text shows twice: in "Your Rating" and in the reviews list
+    await expect(page.getByText(reviewText)).toHaveCount(2, { timeout: 10000 });
   });
 });

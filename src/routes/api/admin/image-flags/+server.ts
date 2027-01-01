@@ -8,7 +8,7 @@ import { deleteFile } from "$lib/storage/blob";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-  await requireAdmin({ locals } as any);
+  await requireAdmin({ locals, url } as any);
 
   const status = (url.searchParams.get("status") || "pending") as
     | "pending"
@@ -30,8 +30,8 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   return json(flags, { headers: { "Cache-Control": "no-store" } });
 };
 
-export const PUT: RequestHandler = async ({ request, locals }) => {
-  await requireAdmin({ locals } as any);
+export const PUT: RequestHandler = async ({ request, locals, url }) => {
+  await requireAdmin({ locals, url } as any);
 
   const user = locals.user!;
   const body = await request.json();
