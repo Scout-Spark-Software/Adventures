@@ -27,6 +27,8 @@ test.describe('Notes – authenticated user', () => {
     // Open the My Notes tab
     await page.locator('#tab-notes').dispatchEvent('click');
     await page.waitForLoadState('load');
+    // A note typed before the list has loaded is overwritten when it arrives
+    await expect(page.getByText('No notes yet')).toBeVisible();
 
     // Fill in the new note textarea
     const newNoteTextarea = page.locator('textarea[placeholder*="Write your note"]');
@@ -54,6 +56,8 @@ test.describe('Notes – authenticated user', () => {
     // Open the My Notes tab
     await page.locator('#tab-notes').dispatchEvent('click');
     await page.waitForLoadState('load');
+    // A note typed before the list has loaded is overwritten when it arrives
+    await expect(page.getByText('No notes yet')).toBeVisible();
 
     // Create a note first
     const newNoteTextarea = page.locator('textarea[placeholder*="Write your note"]');
@@ -93,6 +97,8 @@ test.describe('Notes – authenticated user', () => {
     // Open the My Notes tab
     await page.locator('#tab-notes').dispatchEvent('click');
     await page.waitForLoadState('load');
+    // A note typed before the list has loaded is overwritten when it arrives
+    await expect(page.getByText('No notes yet')).toBeVisible();
 
     // Create a note
     const newNoteTextarea = page.locator('textarea[placeholder*="Write your note"]');

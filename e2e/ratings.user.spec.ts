@@ -96,7 +96,7 @@ test.describe('Ratings – authenticated user', () => {
     // Wait for the reviews section to refresh (ReviewsTab re-fetches after saved event)
     await page.waitForLoadState('load');
 
-    // The review text should appear somewhere on the page (in the reviews list)
-    await expect(page.getByText(reviewText)).toBeVisible({ timeout: 10000 });
+    // The review text shows twice: in "Your Rating" and in the reviews list
+    await expect(page.getByText(reviewText)).toHaveCount(2, { timeout: 10000 });
   });
 });

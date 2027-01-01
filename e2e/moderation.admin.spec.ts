@@ -1,6 +1,10 @@
 import { test, expect } from "./fixtures/base-test";
 
 test.describe("Moderation queue", () => {
+  // These tests act on whatever is first in the shared queue, so a retry would act
+  // on the next item as well
+  test.describe.configure({ retries: 0 });
+
   test("admin can view the moderation queue", async ({ page }) => {
     await page.goto("/admin/moderation");
     await expect(page.locator("h1")).toHaveText("Moderation Queue");
@@ -22,7 +26,7 @@ test.describe("Moderation queue", () => {
 
     // Wait for the server's answer: ending the test at the click can cancel the request
     const responsePromise = page.waitForResponse(
-      (r) => r.url().includes("/api/moderation") && r.request().method() === "POST"
+      (r) => r.url().includes("/api/moderation") && r.request().method() === "PUT"
     );
     await approveButton.click();
     const response = await responsePromise;
@@ -49,7 +53,7 @@ test.describe("Moderation queue", () => {
 
     // Wait for the server's answer: ending the test at the click can cancel the request
     const responsePromise = page.waitForResponse(
-      (r) => r.url().includes("/api/moderation") && r.request().method() === "POST"
+      (r) => r.url().includes("/api/moderation") && r.request().method() === "PUT"
     );
     await rejectButton.click();
     const response = await responsePromise;
