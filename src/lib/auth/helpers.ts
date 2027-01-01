@@ -8,6 +8,17 @@ export function isPrivilegedUser(user: App.Locals["user"]): boolean {
 }
 
 /**
+ * Approved content is public; anything else is visible only to admins and its submitter.
+ */
+export function canViewEntity(
+  user: App.Locals["user"],
+  entity: { status: string; createdBy: string | null }
+): boolean {
+  if (entity.status === "approved" || isPrivilegedUser(user)) return true;
+  return !!user && user.id === entity.createdBy;
+}
+
+/**
  * Type guard that validates a status string against the allowed enum values.
  */
 function isValidStatus(value: string): value is Status {
