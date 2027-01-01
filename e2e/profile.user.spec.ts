@@ -23,7 +23,8 @@ test.describe("Profile page", () => {
   });
 
   test("mismatched passwords shows error message", async ({ page }) => {
-    await page.goto("/profile");
+    // Wait for hydration: a click before the dev server's scripts load does nothing
+    await page.goto("/profile", { waitUntil: "networkidle" });
 
     // Switch to Security tab.
     // Use dispatchEvent to bypass Playwright 1.58's ARIA actionability check that
@@ -39,7 +40,8 @@ test.describe("Profile page", () => {
   });
 
   test("too-short/weak password shows error message", async ({ page }) => {
-    await page.goto("/profile");
+    // Wait for hydration: a click before the dev server's scripts load does nothing
+    await page.goto("/profile", { waitUntil: "networkidle" });
 
     // Switch to Security tab — see comment above about dispatchEvent
     await page.locator('#tab-security').dispatchEvent('click');

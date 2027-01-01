@@ -2,7 +2,8 @@ import { test, expect } from './fixtures/base-test';
 
 test.describe('Logout – authenticated user', () => {
   test('logs out and returns to homepage without authenticated nav', async ({ page }) => {
-    await page.goto('/');
+    // Wait for hydration: a click before the dev server's scripts load does nothing
+    await page.goto('/', { waitUntil: 'networkidle' });
 
     // The user dropdown button is visible when authenticated (aria-haspopup="true")
     const userMenuButton = page.locator('button[aria-haspopup="true"]');
