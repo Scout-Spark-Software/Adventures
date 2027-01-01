@@ -26,9 +26,11 @@ expect /camping 200
 expect /backpacking 200
 expect /sitemap.xml 200
 expect /api/stats 200
-# The query string keeps this one from being answered by a cache, so it reaches the database.
-expect "/api/hikes?limit=1&smoke=$(date +%s)" 200
-slug=$(curl -sS --max-time 20 "$base/api/hikes?limit=1" | jq -r '(.data? // .)[0].slug // empty')
+# The query string keeps these from being answered by a cache, so they reach the database.
+# That matters for the slug too: a cached list could name a hike that is gone, and fail the release.
+list="/api/hikes?limit=1&smoke=$(date +%s)"
+expect "$list" 200
+slug=$(curl -sS --max-time 20 "$base$list" | jq -r '(.data? // .)[0].slug // empty')
 if [ -n "$slug" ]; then expect "/hikes/$slug" 200; fi
 # Signed-out visitors must not get the admin pages.
 expect /admin '302|303|307|401|403'
