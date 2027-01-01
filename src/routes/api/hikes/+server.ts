@@ -1,8 +1,7 @@
 import { isPrivilegedUser, parseStatusParam } from "$lib/auth/helpers";
 import { requireAuth } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { addresses, hikes, ratingAggregates } from "$lib/db/schemas";
-import { addToModerationQueue } from "$lib/moderation";
+import { addresses, hikes, ratingAggregates, moderationQueue } from "$lib/db/schemas";
 import { generateUniqueSlug } from "$lib/server/slug";
 import { sanitizeSearchQuery, validateNumericParam } from "$lib/security";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
@@ -246,34 +245,37 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   const slug = await generateUniqueSlug(name, "hike");
 
-  const [newHike] = await db
-    .insert(hikes)
-    .values({
-      name,
-      description: description || null,
-      addressId: addressId || null,
-      councilId: councilId || null,
-      difficulty: difficulty || null,
-      distance: distance || null,
-      distanceUnit: distanceUnit || "miles",
-      duration: duration || null,
-      durationUnit: durationUnit || "hours",
-      elevation: elevation || null,
-      elevationUnit: elevationUnit || "feet",
-      trailType: trailType || null,
-      features: features ? JSON.parse(JSON.stringify(features)) : null,
-      permitsRequired: permitsRequired || null,
-      bestSeason: bestSeason ? JSON.parse(JSON.stringify(bestSeason)) : null,
-      waterSources: waterSources === true,
-      parkingInfo: parkingInfo || null,
-      slug,
-      status: "pending",
-      createdBy: user.id,
-    })
-    .returning();
-
-  // Add to moderation queue
-  await addToModerationQueue("hike", newHike.id);
+  const id = crypto.randomUUID();
+  const [inserted] = await db.batch([
+    db
+      .insert(hikes)
+      .values({
+        id,
+        name,
+        description: description || null,
+        addressId: addressId || null,
+        councilId: councilId || null,
+        difficulty: difficulty || null,
+        distance: distance || null,
+        distanceUnit: distanceUnit || "miles",
+        duration: duration || null,
+        durationUnit: durationUnit || "hours",
+        elevation: elevation || null,
+        elevationUnit: elevationUnit || "feet",
+        trailType: trailType || null,
+        features: features ? JSON.parse(JSON.stringify(features)) : null,
+        permitsRequired: permitsRequired || null,
+        bestSeason: bestSeason ? JSON.parse(JSON.stringify(bestSeason)) : null,
+        waterSources: waterSources === true,
+        parkingInfo: parkingInfo || null,
+        slug,
+        status: "pending",
+        createdBy: user.id,
+      })
+      .returning(),
+    db.insert(moderationQueue).values({ entityType: "hike", entityId: id, status: "pending" }),
+  ]);
+  const [newHike] = inserted;
 
   return json(newHike, { status: 201 });
 };
