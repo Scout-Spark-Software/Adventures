@@ -3,7 +3,7 @@
  * original so the change can be undone. Used by scripts/strip-stored-photos.ts.
  */
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { stripImageMetadata } from "./image-metadata";
 
@@ -69,6 +69,13 @@ async function loadManifest(dir: string, bucket: string): Promise<Manifest> {
   return manifest;
 }
 
+/** Replaces the manifest in one step, so an interrupted run leaves the previous one intact. */
+async function saveManifest(dir: string, manifest: Manifest) {
+  const path = join(dir, "manifest.json");
+  await writeFile(`${path}.tmp`, JSON.stringify(manifest, null, 2), { mode: 0o600 });
+  await rename(`${path}.tmp`, path);
+}
+
 /** Reads a backed-up original, failing if the copy on disk is not what was downloaded. */
 async function readBackup(dir: string, entry: BackupEntry): Promise<Uint8Array> {
   const body = new Uint8Array(await readFile(join(dir, entry.sha256)));
@@ -113,7 +120,7 @@ export async function backup(store: ObjectStore, dir: string, bucket: string) {
     await readBackup(dir, entry);
     manifest.objects[key] = entry;
     added++;
-    await writeFile(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2), { mode: 0o600 });
+    await saveManifest(dir, manifest);
   }
   return { added, held: Object.keys(manifest.objects).length };
 }
@@ -139,14 +146,17 @@ export async function apply(store: ObjectStore, dir: string, bucket: string) {
     }
     const written = await store.get(key);
     if (written && sha256(written.body) !== sha256(body)) {
-      throw new Error(`${key} did not read back correctly; run restore`);
+      throw new Error(`${key} did not read back as written; its original is in the backup folder`);
     }
     rewritten++;
   }
   return { rewritten, skipped };
 }
 
-/** Puts the originals back. Photos deleted since the backup stay deleted. */
+/**
+ * Puts the originals back where the stored photo is still the one `apply` wrote. Photos deleted
+ * since the backup stay deleted, and photos replaced since are left as they are.
+ */
 export async function restore(store: ObjectStore, dir: string, bucket: string) {
   const manifest = await loadManifest(dir, bucket);
   let restored = 0;
@@ -154,8 +164,16 @@ export async function restore(store: ObjectStore, dir: string, bucket: string) {
   for (const [key, { sha256: digest, ...details }] of Object.entries(manifest.objects)) {
     const current = await store.get(key);
     if (!current) continue;
+    // Already the original: nothing to do.
+    const currentDigest = sha256(current.body);
+    if (currentDigest === digest) continue;
     const body = await readBackup(dir, { sha256: digest });
-    if (!(await store.put(key, { ...details, body, etag: current.etag }))) {
+    const applied = cleaned(body);
+    if (
+      !applied ||
+      sha256(applied) !== currentDigest ||
+      !(await store.put(key, { ...details, body, etag: current.etag }))
+    ) {
       skipped.push(key);
       continue;
     }

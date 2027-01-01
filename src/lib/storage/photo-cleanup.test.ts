@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -81,6 +81,24 @@ describe("stored photo cleanup", () => {
 
     expect(await restore(store, dir, "b")).toEqual({ restored: 1, skipped: [] });
     expect(objects.get("hikes/1/a.jpg")).toEqual(original);
+  });
+
+  it("does not restore over a photo replaced since the backup", async () => {
+    await backup(store, dir, "b");
+    await apply(store, dir, "b");
+    objects.set("hikes/1/a.jpg", { body: jpeg("new") });
+    expect(await restore(store, dir, "b")).toEqual({ restored: 0, skipped: ["hikes/1/a.jpg"] });
+    expect(objects.get("hikes/1/a.jpg")!.body).toEqual(jpeg("new"));
+  });
+
+  it("keeps the earlier manifest if writing the next one fails", async () => {
+    await backup(store, dir, "b");
+    const before = await readFile(join(dir, "manifest.json"), "utf8");
+    // A directory where the temporary file goes makes the next write fail.
+    await mkdir(join(dir, "manifest.json.tmp"));
+    objects.set("hikes/1/b.jpg", { body: jpeg("more") });
+    await expect(backup(store, dir, "b")).rejects.toThrow();
+    expect(await readFile(join(dir, "manifest.json"), "utf8")).toBe(before);
   });
 
   it("does not bring back a deleted photo", async () => {
