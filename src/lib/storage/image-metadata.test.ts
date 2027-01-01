@@ -89,10 +89,43 @@ describe("stripImageMetadata", () => {
     ];
     const png = new Uint8Array([
       ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      ...chunk("IHDR", []),
       ...chunk("tEXt", text("GPS-HERE")),
+      ...chunk("prVt", text("GPS-HERE")),
       ...chunk("IEND", []),
     ]);
     expect(asText(stripImageMetadata(png)!.bytes)).not.toContain("GPS-HERE");
+  });
+
+  it("keeps the orientation of a rotated PNG", () => {
+    const chunk = (type: string, body: number[]) => [
+      0,
+      0,
+      0,
+      body.length,
+      ...text(type),
+      ...body,
+      0,
+      0,
+      0,
+      0,
+    ];
+    // prettier-ignore
+    const tiff = [
+      ...text("II"), 42, 0, 8, 0, 0, 0,
+      1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0,
+      0, 0, 0, 0, ...text("GPS!"),
+    ];
+    const png = new Uint8Array([
+      ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      ...chunk("IHDR", []),
+      ...chunk("eXIf", tiff),
+      ...chunk("IEND", []),
+    ]);
+    const out = asText(stripImageMetadata(png)!.bytes);
+    expect(out).not.toContain("GPS!");
+    expect(out).toContain(asText(new Uint8Array([1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6])));
+    expect(out.indexOf("eXIf")).toBeGreaterThan(out.indexOf("IHDR"));
   });
 
   it("removes WebP Exif and fixes the container size", () => {

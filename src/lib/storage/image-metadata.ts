@@ -9,7 +9,13 @@ export interface CleanImage {
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const PNG_METADATA_CHUNKS = ["eXIf", "tEXt", "zTXt", "iTXt", "tIME"];
+// Only chunks that affect how the picture looks are kept, so unknown metadata is dropped too.
+// prettier-ignore
+const PNG_KEPT_CHUNKS = [
+  "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "cICP",
+  "bKGD", "pHYs", "hIST", "sPLT", "acTL", "fcTL", "fdAT",
+];
+const WEBP_KEPT_CHUNKS = ["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"];
 
 const ascii = (bytes: Uint8Array, start: number, length: number) =>
   String.fromCharCode(...bytes.subarray(start, start + length));
@@ -115,8 +121,8 @@ function stripJpeg(bytes: Uint8Array): Uint8Array | null {
     // Adobe (EE). E2 also carries FlashPix and multi-picture data, which go.
     const isApp = marker >= 0xe0 && marker <= 0xef;
     const isKeptApp =
-      marker === 0xe0 ||
-      marker === 0xee ||
+      (marker === 0xe0 && ascii(segment, 4, 5) === "JFIF\0") ||
+      (marker === 0xee && ascii(segment, 4, 5) === "Adobe") ||
       (marker === 0xe2 && ascii(segment, 4, 12) === "ICC_PROFILE\0");
     const isComment = marker === 0xfe;
 
@@ -137,17 +143,43 @@ function stripJpeg(bytes: Uint8Array): Uint8Array | null {
   return null;
 }
 
+/** CRC-32 as PNG chunks use it. */
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function orientationPngChunk(orientation: number): Uint8Array {
+  const tiff = orientationTiff(orientation);
+  const chunk = new Uint8Array(12 + tiff.length);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, tiff.length);
+  chunk.set([0x65, 0x58, 0x49, 0x66, ...tiff], 4); // "eXIf"
+  view.setUint32(8 + tiff.length, crc32(chunk.subarray(4, 8 + tiff.length)));
+  return chunk;
+}
+
 function stripPng(bytes: Uint8Array): Uint8Array | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const parts: Uint8Array[] = [bytes.subarray(0, 8)];
+  let orientation: number | null = null;
   let i = 8;
 
   while (i + 12 <= bytes.length) {
     const end = i + 12 + view.getUint32(i);
     if (end > bytes.length) return null;
     const type = ascii(bytes, i + 4, 4);
-    if (!PNG_METADATA_CHUNKS.includes(type)) parts.push(bytes.subarray(i, end));
-    if (type === "IEND") return concat(parts);
+    if (type === "eXIf") orientation ??= readOrientation(bytes.subarray(i + 8, end - 4));
+    if (PNG_KEPT_CHUNKS.includes(type)) parts.push(bytes.subarray(i, end));
+    if (type === "IEND") {
+      // The signature and IHDR come first; an orientation goes right after them.
+      if (orientation && orientation !== 1) parts.splice(2, 0, orientationPngChunk(orientation));
+      return concat(parts);
+    }
     i = end;
   }
   return null;
@@ -170,7 +202,7 @@ function stripWebp(bytes: Uint8Array): Uint8Array | null {
       // Some encoders prefix the TIFF data with the JPEG-style "Exif\0\0".
       const data = bytes.subarray(i + 8, i + 8 + size);
       orientation ??= readOrientation(ascii(data, 0, 6) === "Exif\0\0" ? data.subarray(6) : data);
-    } else if (type !== "XMP ") {
+    } else if (WEBP_KEPT_CHUNKS.includes(type)) {
       chunks.push({ type, data: bytes.subarray(i, end) });
     }
     i = end;
