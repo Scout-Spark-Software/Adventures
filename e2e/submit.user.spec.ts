@@ -3,7 +3,8 @@ import { request } from '@playwright/test';
 
 test.describe('Submit adventure – authenticated user', () => {
   test('submits a new hike and shows success state', async ({ page }) => {
-    await page.goto('/submit');
+    // Wait for hydration, or the type switch and client validation are not wired up yet
+    await page.goto('/submit', { waitUntil: 'networkidle' });
 
     // Ensure the hike form type is selected (it is the default)
     await page.selectOption('#submission-type', 'hike');
@@ -17,7 +18,7 @@ test.describe('Submit adventure – authenticated user', () => {
 
     // Submit the hike form and wait for the server action to respond
     await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/api/hikes') && r.request().method() === 'POST'),
+      page.waitForResponse((r) => r.url().includes('submitHike') && r.request().method() === 'POST'),
       page.click('form[action="?/submitHike"] button[type="submit"]'),
     ]);
 
@@ -31,7 +32,8 @@ test.describe('Submit adventure – authenticated user', () => {
   });
 
   test('submits a new camping site and shows success state', async ({ page }) => {
-    await page.goto('/submit');
+    // Wait for hydration, or the type switch and client validation are not wired up yet
+    await page.goto('/submit', { waitUntil: 'networkidle' });
 
     // Switch to camping site form
     await page.selectOption('#submission-type', 'camping_site');
@@ -58,7 +60,7 @@ test.describe('Submit adventure – authenticated user', () => {
 
     // Submit the camping site form and wait for the server action to respond
     await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/api/camping-sites') && r.request().method() === 'POST'),
+      page.waitForResponse((r) => r.url().includes('submitCampingSite') && r.request().method() === 'POST'),
       page.click('form[action="?/submitCampingSite"] button[type="submit"]'),
     ]);
 
