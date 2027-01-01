@@ -48,6 +48,7 @@ beforeAll(async () => {
     schema.backpacking,
     schema.alterations,
     schema.moderationQueue,
+    schema.councils,
   ]) {
     const columns = Object.values(getTableColumns(table)).map((column) => {
       let sql = `"${column.name}" ${column.getSQLType()}`;
@@ -60,6 +61,9 @@ beforeAll(async () => {
     });
     await holder.pg.exec(`CREATE TABLE ${getTableName(table)} (${columns.join(",")})`);
   }
+  await holder.pg.exec(
+    `INSERT INTO councils (id, name, council_number) VALUES ('${samples.councilId}', 'Test', 1)`
+  );
 }, 60_000);
 
 let counter = 0;
@@ -178,6 +182,16 @@ describe.each(["hike", "camping_site", "backpacking"] as const)("%s alterations"
     await reviewAlteration(id, "approved", "admin");
     expect(await queueStatus(id)).toBe("approved");
     expect(serializeAlterationValue((await read(type, listing.id))[field])).not.toBe(current);
+  });
+
+  it("refuses a council that does not exist but still lets it be rejected", async () => {
+    const listing = await makeListing(type);
+    const missing = "22222222-2222-4222-8222-222222222222";
+    const id = await propose(type, listing.id, "councilId", null, missing);
+    await expect(reviewAlteration(id, "approved", "admin")).rejects.toMatchObject({ status: 400 });
+    expect(await queueStatus(id)).toBe("pending");
+    await reviewAlteration(id, "rejected", "admin");
+    expect(await queueStatus(id)).toBe("rejected");
   });
 
   it("refuses a stale proposal but still lets it be rejected", async () => {

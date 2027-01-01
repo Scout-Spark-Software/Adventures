@@ -6,7 +6,11 @@ import { eq, and, desc, or } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
 import { requireExactlyOneEntityRef } from "$lib/server/entity-refs";
 import { parseAlterationValue, serializeAlterationValue } from "$lib/server/alteration-values";
-import { getReviewListing, getLocationSnapshot } from "$lib/server/review-moderation";
+import {
+  getReviewListing,
+  getLocationSnapshot,
+  requireCouncil,
+} from "$lib/server/review-moderation";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
 import { isValidUuid } from "$lib/utils/uuid";
 
@@ -114,6 +118,7 @@ export const POST: RequestHandler = async (event) => {
   } catch (cause) {
     throw error(400, cause instanceof Error ? cause.message : "Invalid alteration");
   }
+  if (fieldName === "councilId") await requireCouncil(parsed as string);
 
   const listing = await getReviewListing(entityType, hikeId || campingSiteId || backpackingId);
   // Owners may also suggest edits while their listing waits for review. Those can only be
