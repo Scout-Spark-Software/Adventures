@@ -38,6 +38,42 @@ describe("stripImageMetadata", () => {
     expect(asText(stripImageMetadata(jpeg(exif(1)))!.bytes)).not.toContain("Exif");
   });
 
+  it("keeps only colour profiles among JPEG APP2 segments", () => {
+    const input = jpeg(
+      segment(0xe2, text("ICC_PROFILE\0KEEP-PROFILE")),
+      segment(0xe2, text("FPXR\0SERIAL-123")),
+      segment(0xe2, text("MPF\0FRAMES"))
+    );
+    const out = asText(stripImageMetadata(input)!.bytes);
+    expect(out).toContain("KEEP-PROFILE");
+    expect(out).not.toContain("SERIAL-123");
+    expect(out).not.toContain("FRAMES");
+  });
+
+  it("keeps the orientation of a rotated WebP and nothing else from its Exif", () => {
+    const chunk = (type: string, body: number[]) => [...text(type), body.length, 0, 0, 0, ...body];
+    // prettier-ignore
+    const tiff = [
+      ...text("II"), 42, 0, 8, 0, 0, 0,
+      1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0,
+      0, 0, 0, 0, ...text("GPS!"),
+    ];
+    const body = [
+      ...text("WEBP"),
+      ...chunk("VP8X", [0x0c, 0, 0, 0, 1, 0, 0, 1, 0, 0]),
+      ...chunk("VP8 ", [1, 2]),
+      ...chunk("EXIF", tiff),
+    ];
+    const result = stripImageMetadata(
+      new Uint8Array([...text("RIFF"), body.length, 0, 0, 0, ...body])
+    )!;
+    const out = asText(result.bytes);
+    expect(out).not.toContain("GPS!");
+    expect(result.bytes[20]).toBe(0x08); // VP8X: Exif present, XMP not
+    expect(out).toContain(asText(new Uint8Array([1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6])));
+    expect(result.bytes[4]).toBe(result.bytes.length - 8);
+  });
+
   it("removes PNG text chunks", () => {
     const chunk = (type: string, body: number[]) => [
       0,

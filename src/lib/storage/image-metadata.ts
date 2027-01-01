@@ -41,10 +41,8 @@ export function stripImageMetadata(bytes: Uint8Array): CleanImage | null {
   return null;
 }
 
-function readOrientation(segment: Uint8Array): number | null {
-  // segment: FF E1 <length> "Exif\0\0" <TIFF header> <IFD0>
-  if (ascii(segment, 4, 6) !== "Exif\0\0") return null;
-  const tiff = segment.subarray(10);
+/** Reads the orientation tag from Exif data starting at its TIFF header. */
+function readOrientation(tiff: Uint8Array): number | null {
   if (tiff.length < 8) return null;
   const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
   const little = ascii(tiff, 0, 2) === "II";
@@ -62,16 +60,22 @@ function readOrientation(segment: Uint8Array): number | null {
   return null;
 }
 
-/** A complete Exif segment holding the orientation tag and nothing else. */
-function orientationSegment(orientation: number): Uint8Array {
+/** Exif data holding the orientation tag and nothing else. */
+function orientationTiff(orientation: number): number[] {
   // prettier-ignore
-  return new Uint8Array([
-    0xff, 0xe1, 0x00, 0x22,
-    0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // "Exif\0\0"
+  return [
     0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, // big-endian TIFF header
     0x00, 0x01, // one entry
     0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, orientation, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, // no further IFDs
+  ];
+}
+
+function orientationSegment(orientation: number): Uint8Array {
+  // APP1 marker, length, "Exif\0\0", data
+  return new Uint8Array([
+    ...[0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00],
+    ...orientationTiff(orientation),
   ]);
 }
 
@@ -104,10 +108,16 @@ function stripJpeg(bytes: Uint8Array): Uint8Array | null {
     if (length < 2 || end > bytes.length) return null;
     const segment = bytes.subarray(i, end);
 
-    if (marker === 0xe1) orientation ??= readOrientation(segment);
-    // Keep JFIF (E0), colour profiles (E2, except multi-picture data) and Adobe (EE).
-    const isOtherApp = marker >= 0xe0 && marker <= 0xef && ![0xe0, 0xe2, 0xee].includes(marker);
-    const isMultiPicture = marker === 0xe2 && ascii(segment, 4, 4) === "MPF\0";
+    if (marker === 0xe1 && ascii(segment, 4, 6) === "Exif\0\0") {
+      orientation ??= readOrientation(segment.subarray(10));
+    }
+    // Of the application segments, keep only JFIF (E0), ICC colour profiles (E2) and
+    // Adobe (EE). E2 also carries FlashPix and multi-picture data, which go.
+    const isApp = marker >= 0xe0 && marker <= 0xef;
+    const isKeptApp =
+      marker === 0xe0 ||
+      marker === 0xee ||
+      (marker === 0xe2 && ascii(segment, 4, 12) === "ICC_PROFILE\0");
     const isComment = marker === 0xfe;
 
     if (marker === 0xda) {
@@ -119,7 +129,7 @@ function stripJpeg(bytes: Uint8Array): Uint8Array | null {
         end++;
       }
       parts.push(bytes.subarray(i, end));
-    } else if (!isOtherApp && !isMultiPicture && !isComment) {
+    } else if ((!isApp || isKeptApp) && !isComment) {
       parts.push(segment);
     }
     i = end;
@@ -148,23 +158,41 @@ function stripWebp(bytes: Uint8Array): Uint8Array | null {
   const riffEnd = 8 + view.getUint32(4, true);
   if (riffEnd > bytes.length) return null;
 
-  const parts: Uint8Array[] = [];
+  const chunks: { type: string; data: Uint8Array }[] = [];
+  let orientation: number | null = null;
   let i = 12;
   while (i + 8 <= riffEnd) {
     const size = view.getUint32(i + 4, true);
     if (i + 8 + size > riffEnd) return null;
     const end = Math.min(i + 8 + size + (size % 2), riffEnd);
     const type = ascii(bytes, i, 4);
-    if (type === "VP8X") {
-      const chunk = bytes.slice(i, end);
-      chunk[8] &= ~0x0c; // clear the "has Exif" and "has XMP" flags
-      parts.push(chunk);
-    } else if (type !== "EXIF" && type !== "XMP ") {
-      parts.push(bytes.subarray(i, end));
+    if (type === "EXIF") {
+      // Some encoders prefix the TIFF data with the JPEG-style "Exif\0\0".
+      const data = bytes.subarray(i + 8, i + 8 + size);
+      orientation ??= readOrientation(ascii(data, 0, 6) === "Exif\0\0" ? data.subarray(6) : data);
+    } else if (type !== "XMP ") {
+      chunks.push({ type, data: bytes.subarray(i, end) });
     }
     i = end;
   }
-  if (parts.length === 0) return null;
+  if (chunks.length === 0) return null;
+
+  // Only an extended (VP8X) file can carry Exif, so only there can orientation apply.
+  const keepOrientation =
+    orientation !== null && orientation !== 1 && chunks.some((c) => c.type === "VP8X");
+  const parts = chunks.map(({ type, data }) => {
+    if (type !== "VP8X") return data;
+    const chunk = data.slice();
+    chunk[8] &= ~0x0c; // clear the "has Exif" and "has XMP" flags
+    if (keepOrientation) chunk[8] |= 0x08;
+    return chunk;
+  });
+  if (keepOrientation) {
+    const tiff = orientationTiff(orientation!);
+    parts.push(
+      new Uint8Array([0x45, 0x58, 0x49, 0x46, tiff.length, 0, 0, 0, ...tiff]) // "EXIF"
+    );
+  }
 
   const body = concat(parts);
   const header = bytes.slice(0, 12);
