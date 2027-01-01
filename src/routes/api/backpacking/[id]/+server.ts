@@ -100,8 +100,11 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Backpacking not found");
   }
 
+  // The submitter's account ID is only needed here; it is not part of the response.
+  const { createdBy, ...listing } = entry;
+
   const result = {
-    ...entry,
+    ...listing,
     address: entry.address?.id != null ? entry.address : null,
     council: entry.council?.id != null ? entry.council : null,
     ratingAggregate:
@@ -114,7 +117,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(entry.createdBy);
+  const attribution = await getAttribution(createdBy);
   const resultWithAttribution = {
     ...result,
     submitterName: attribution.displayName,

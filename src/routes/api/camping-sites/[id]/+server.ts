@@ -93,9 +93,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Camping site not found");
   }
 
+  // The submitter's account ID is only needed here; it is not part of the response.
+  const { createdBy, ...listing } = campingSite;
+
   // Normalize LEFT JOIN results: null out nested objects when join missed
   const result = {
-    ...campingSite,
+    ...listing,
     address: campingSite.address?.id != null ? campingSite.address : null,
     council: campingSite.council?.id != null ? campingSite.council : null,
     ratingAggregate:
@@ -108,7 +111,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(campingSite.createdBy);
+  const attribution = await getAttribution(createdBy);
   const resultWithAttribution = {
     ...result,
     submitterName: attribution.displayName,

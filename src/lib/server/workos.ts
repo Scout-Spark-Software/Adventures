@@ -198,29 +198,6 @@ export const workosAuth = {
     return true;
   },
 
-  // Send email verification code
-  async sendVerificationEmail(userId: string) {
-    try {
-      await workos.userManagement.sendVerificationEmail({ userId });
-      return true;
-    } catch (error) {
-      throw new Error(error instanceof Error ? error.message : "Failed to send verification email");
-    }
-  },
-
-  // Verify email with code
-  async verifyEmail(userId: string, code: string) {
-    try {
-      const response = await workos.userManagement.verifyEmail({
-        userId,
-        code,
-      });
-      return response.user;
-    } catch (error) {
-      throw new Error(error instanceof Error ? error.message : "Failed to verify email");
-    }
-  },
-
   // Send password reset email
   async sendPasswordResetEmail(email: string, passwordResetUrl: string) {
     try {
