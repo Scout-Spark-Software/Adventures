@@ -19,5 +19,6 @@ describe("programGuidance", () => {
     expect(programGuidance("hike", { duration: "3", durationUnit: "hours" }).who).toBe(ALL);
     expect(programGuidance("hike", { duration: "90", durationUnit: "minutes" }).who).toBe(ALL);
     expect(programGuidance("hike", { duration: "48", durationUnit: "hours" }).who).toBe(OLDER);
+    expect(programGuidance("hike", { duration: "2880", durationUnit: "minutes" }).who).toBe(OLDER);
   });
 });

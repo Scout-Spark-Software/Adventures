@@ -39,7 +39,8 @@ export function programGuidance(
         };
   }
 
-  const multiDay = listing.durationUnit === "hours" && Number(listing.duration) >= 24;
+  const minutes = Number(listing.duration) * (listing.durationUnit === "minutes" ? 1 : 60);
+  const multiDay = minutes >= 24 * 60;
   return multiDay
     ? {
         who: "Scouts BSA, Venturing and Sea Scouts",
