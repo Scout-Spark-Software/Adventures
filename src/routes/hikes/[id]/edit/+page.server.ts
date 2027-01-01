@@ -5,6 +5,7 @@ import { hikes, addresses } from "$lib/db/schemas";
 import { eq } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
 import { canOpenListingEdit } from "$lib/server/listing-visibility";
+import { saveListingLocation } from "$lib/server/save-location";
 
 export const load: PageServerLoad = async (event) => {
   const user = requireAuth(event);
@@ -92,8 +93,6 @@ export const actions: Actions = {
 
       if (isAdmin) {
         // Admin updates address directly
-        const addressId = hike.addressId;
-
         const location = {
           address: addressData,
           city,
@@ -103,22 +102,12 @@ export const actions: Actions = {
           latitude: latitudeStr ? parseFloat(latitudeStr) : null,
           longitude: longitudeStr ? parseFloat(longitudeStr) : null,
         };
-        // A new version makes any open moderation review of this listing reload. It is saved
-        // in the same transaction as the address, so neither can happen without the other.
-        if (addressId) {
-          await db.batch([
-            db.update(addresses).set(location).where(eq(addresses.id, addressId)),
-            db.update(hikes).set({ updatedAt: new Date() }).where(eq(hikes.id, hike.id)),
-          ]);
-        } else {
-          const newAddressId = crypto.randomUUID();
-          await db.batch([
-            db.insert(addresses).values({ id: newAddressId, ...location }),
-            db
-              .update(hikes)
-              .set({ addressId: newAddressId, updatedAt: new Date() })
-              .where(eq(hikes.id, hike.id)),
-          ]);
+        const saved = await saveListingLocation(hikes, hike.id, hike.addressId, location);
+        if (!saved) {
+          return {
+            success: false,
+            error: "The location changed while you were editing. Reload the page and try again.",
+          };
         }
 
         return { success: true, message: "Location updated successfully!" };

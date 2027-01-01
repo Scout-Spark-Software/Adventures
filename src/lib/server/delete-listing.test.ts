@@ -7,7 +7,22 @@ vi.mock("$lib/db", async () => {
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
   holder.pg = new PGlite();
-  return { db: drizzle(holder.pg) };
+  const db = drizzle(holder.pg);
+  // PGlite has no batch(). Neon runs a batch as one transaction, so do the same on its one
+  // connection, where row locks then last until the commit.
+  const batch = async (queries: PromiseLike<unknown>[]) => {
+    await holder.pg.exec("BEGIN");
+    try {
+      const results = [];
+      for (const query of queries) results.push(await query);
+      await holder.pg.exec("COMMIT");
+      return results;
+    } catch (error) {
+      await holder.pg.exec("ROLLBACK");
+      throw error;
+    }
+  };
+  return { db: Object.assign(db, { batch }) };
 });
 
 import { deleteListingRecords } from "./delete-listing";
@@ -29,7 +44,9 @@ beforeAll(async () => {
       camping_site_id uuid REFERENCES camping_sites(id),
       backpacking_id uuid REFERENCES backpacking(id)
     );
-    CREATE TABLE moderation_queue (entity_type text, entity_id uuid);
+    CREATE TABLE moderation_queue (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), entity_type text, entity_id uuid
+    );
     CREATE TABLE files (entity_type text, entity_id uuid, file_url text);
   `);
 }, 60_000);
@@ -45,8 +62,8 @@ describe.each(types)("deleting a %s", (type, table, column) => {
       await holder.pg.exec(`
         INSERT INTO ${table} VALUES ('${id}');
         WITH a AS (INSERT INTO alterations (${column}) VALUES ('${id}') RETURNING id)
-        INSERT INTO moderation_queue SELECT 'alteration', id FROM a;
-        INSERT INTO moderation_queue VALUES ('${type}', '${id}');
+        INSERT INTO moderation_queue (entity_type, entity_id) SELECT 'alteration', id FROM a;
+        INSERT INTO moderation_queue (entity_type, entity_id) VALUES ('${type}', '${id}');
         INSERT INTO files VALUES ('${type}', '${id}', 'https://files.test/${id}.jpg');
       `);
     }
