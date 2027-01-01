@@ -1,0 +1,45 @@
+name: Release gate
+
+# A release is a PR from preview into main. It passes only if that exact commit
+# deployed to preview and passed every test there. The `hotfix` label skips this.
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: release-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HOTFIX: ${{ contains(github.event.pull_request.labels.*.name, 'hotfix') }}
+      FROM_PREVIEW: ${{ github.head_ref == 'preview' && github.event.pull_request.head.repo.full_name == github.repository }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Require a tested preview commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$HOTFIX" = "true" ]; then
+            echo "::warning::hotfix label set, skipping the preview requirement"
+          elif [ "$FROM_PREVIEW" != "true" ]; then
+            echo "::error::Only the preview branch can be released. Merge into preview first, or add the hotfix label."
+            exit 1
+          else
+            bash scripts/release-gate.sh
+          fi

@@ -104,11 +104,12 @@ export const actions: Actions = {
           longitude: longitudeStr ? parseFloat(longitudeStr) : null,
         };
         // A new version makes any open moderation review of this listing reload. It is saved
-        // in the same transaction as the address, so neither can happen without the other.
+        // in the same transaction as the address, so neither can happen without the other. The listing
+        // goes first, the order location approval locks them in.
         if (addressId) {
           await db.batch([
-            db.update(addresses).set(location).where(eq(addresses.id, addressId)),
             db.update(hikes).set({ updatedAt: new Date() }).where(eq(hikes.id, hike.id)),
+            db.update(addresses).set(location).where(eq(addresses.id, addressId)),
           ]);
         } else {
           const newAddressId = crypto.randomUUID();

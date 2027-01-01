@@ -1,14 +1,11 @@
 import { defineConfig } from "drizzle-kit";
 
-const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  throw new Error("DATABASE_URL environment variable is not set");
-}
+// Only commands that talk to a database need this; `generate` runs without one.
+const connectionString = process.env.DATABASE_URL ?? "";
 
 export default defineConfig({
   schema: "./src/lib/db/schemas/*.ts",
-  out: "./drizzle",
+  out: "./migrations",
   dialect: "postgresql",
   dbCredentials: {
     url: connectionString,

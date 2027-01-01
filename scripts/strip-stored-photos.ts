@@ -1,0 +1,95 @@
+/**
+ * Removes location and device metadata from photos already stored in R2.
+ *
+ * Usage:
+ *   npx tsx --env-file=.env scripts/strip-stored-photos.ts scan
+ *   npx tsx --env-file=.env scripts/strip-stored-photos.ts backup  <folder>
+ *   npx tsx --env-file=.env scripts/strip-stored-photos.ts apply   <folder>
+ *   npx tsx --env-file=.env scripts/strip-stored-photos.ts restore <folder>
+ *
+ * The bucket is R2_BUCKET_NAME from the env file. The backup folder holds the
+ * originals, location data included: keep it private and outside the repository.
+ * After apply or restore, purge the Cloudflare cache, since photos are cached for a year.
+ */
+import { relative, resolve } from "node:path";
+import {
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { apply, backup, restore, scan, type ObjectStore } from "../src/lib/storage/photo-cleanup";
+
+const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME } = process.env;
+
+if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME) {
+  console.error(
+    "Missing env vars: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME"
+  );
+  process.exit(1);
+}
+
+const bucket = R2_BUCKET_NAME;
+const client = new S3Client({
+  region: "auto",
+  endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+});
+
+const store: ObjectStore = {
+  async list() {
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await client.send(
+        new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token })
+      );
+      keys.push(...(page.Contents ?? []).map((object) => object.Key!));
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return keys;
+  },
+  async get(key) {
+    const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    return {
+      body: await object.Body!.transformToByteArray(),
+      contentType: object.ContentType,
+      cacheControl: object.CacheControl,
+      contentDisposition: object.ContentDisposition,
+      metadata: object.Metadata,
+    };
+  },
+  async put(key, object) {
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: object.body,
+        ContentLength: object.body.length,
+        ContentType: object.contentType,
+        CacheControl: object.cacheControl,
+        ContentDisposition: object.contentDisposition,
+        Metadata: object.metadata,
+      })
+    );
+  },
+};
+
+const [command, folder] = process.argv.slice(2);
+
+if (command === "scan") {
+  console.log(`Bucket: ${bucket}`);
+  console.log(await scan(store));
+} else if (["backup", "apply", "restore"].includes(command) && folder) {
+  const dir = resolve(folder);
+  if (!relative(process.cwd(), dir).startsWith("..")) {
+    console.error("Choose a backup folder outside the repository.");
+    process.exit(1);
+  }
+  console.log(`Bucket: ${bucket}`);
+  const run = { backup, apply, restore }[command as "backup" | "apply" | "restore"];
+  console.log(await run(store, dir, bucket));
+} else {
+  console.error("Usage: strip-stored-photos.ts scan | backup|apply|restore <folder>");
+  process.exit(1);
+}
