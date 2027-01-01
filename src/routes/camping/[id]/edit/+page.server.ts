@@ -28,8 +28,11 @@ export const load: PageServerLoad = async (event) => {
   const councilsRes = await event.fetch("/api/councils");
   const councils = councilsRes.ok ? await councilsRes.json() : [];
 
+  // Other members can open this form, so leave out the submitter's account ID.
+  const { createdBy: _createdBy, ...listing } = campingSite;
+
   return {
-    campingSite,
+    campingSite: listing,
     address,
     councils,
     userRole: user.role,
