@@ -1,7 +1,8 @@
 name: Release gate
 
 # A release is a PR from preview into main. It passes only if that exact commit
-# deployed to preview and passed every test there. The `hotfix` label skips this.
+# deployed to preview and passed every test there, and main holds nothing it lacks.
+# The `hotfix` label skips this.
 on:
   pull_request:
     branches:
@@ -28,12 +29,15 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Require a tested preview commit
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           if [ "$HOTFIX" = "true" ]; then
             echo "::warning::hotfix label set, skipping the preview requirement"
