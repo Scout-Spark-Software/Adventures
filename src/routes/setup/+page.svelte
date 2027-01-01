@@ -118,11 +118,20 @@
           </div>
         </div>
 
+        <label class="flex items-start gap-3 text-sm text-stone-600">
+          <input
+            type="checkbox"
+            name="showUnitInfo"
+            class="mt-0.5 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+          />
+          <span>
+            Show my first name, last initial and unit on what I post. Leave this off to stay
+            anonymous. You can change it in your profile.
+          </span>
+        </label>
+
         <div class="pt-1 flex items-center justify-between gap-4">
-          <a
-            href="/"
-            class="text-sm text-stone-400 hover:text-stone-600 transition-colors"
-          >
+          <a href="/" class="text-sm text-stone-400 hover:text-stone-600 transition-colors">
             Skip for now
           </a>
           <button
@@ -141,7 +150,10 @@
     </div>
 
     <p class="text-center text-xs text-stone-400 mt-5">
-      You can always update this later in your <a href="/profile" class="underline hover:text-stone-600">profile</a>.
+      You can always update this later in your <a
+        href="/profile"
+        class="underline hover:text-stone-600">profile</a
+      >.
     </p>
   </div>
 </div>

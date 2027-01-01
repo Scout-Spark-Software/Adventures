@@ -24,7 +24,7 @@ export async function getAttribution(userId: string): Promise<Attribution> {
 
   const profile = rows[0] ?? null;
 
-  if (!profile || profile.showUnitInfo === false) {
+  if (!profile || !profile.showUnitInfo) {
     return { displayName: null, unitLabel: null };
   }
 
