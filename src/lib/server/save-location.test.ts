@@ -8,11 +8,19 @@ vi.mock("$lib/db", async () => {
   const { drizzle } = await import("drizzle-orm/pglite");
   holder.pg = new PGlite();
   const db = drizzle(holder.pg);
-  // PGlite has no batch(); its one connection runs the statements in order.
+  // PGlite has no batch(). Neon runs a batch as one transaction, so do the same on its one
+  // connection, where row locks then last until the commit.
   const batch = async (queries: PromiseLike<unknown>[]) => {
-    const results = [];
-    for (const query of queries) results.push(await query);
-    return results;
+    await holder.pg.exec("BEGIN");
+    try {
+      const results = [];
+      for (const query of queries) results.push(await query);
+      await holder.pg.exec("COMMIT");
+      return results;
+    } catch (error) {
+      await holder.pg.exec("ROLLBACK");
+      throw error;
+    }
   };
   return { db: Object.assign(db, { batch }) };
 });
