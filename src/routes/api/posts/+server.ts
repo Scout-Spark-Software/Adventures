@@ -54,21 +54,30 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     db.select({ total: count() }).from(posts).where(where),
   ]);
 
-  const cacheHeader = privileged
-    ? "no-store"
-    : "public, s-maxage=300, stale-while-revalidate=900";
+  const cacheHeader = privileged ? "no-store" : "public, s-maxage=300, stale-while-revalidate=900";
 
   return json({ data: results, total }, { headers: { "Cache-Control": cacheHeader } });
 };
 
-export const POST: RequestHandler = async ({ request, locals }) => {
-  requireAdmin({ locals } as any);
+export const POST: RequestHandler = async ({ request, locals, url }) => {
+  requireAdmin({ locals, url } as any);
 
   const body = await request.json();
-  const { title, excerpt, blocks, status, scheduledAt, featured, seriesId, seriesOrder, coverImageUrl } = body;
+  const {
+    title,
+    excerpt,
+    blocks,
+    status,
+    scheduledAt,
+    featured,
+    seriesId,
+    seriesOrder,
+    coverImageUrl,
+  } = body;
 
   if (!title) throw error(400, "Title is required");
-  if (!blocks || !Array.isArray(blocks) || blocks.length === 0) throw error(400, "Blocks are required");
+  if (!blocks || !Array.isArray(blocks) || blocks.length === 0)
+    throw error(400, "Blocks are required");
   if (status === "scheduled" && !scheduledAt) {
     throw error(400, "scheduledAt is required when status is scheduled");
   }

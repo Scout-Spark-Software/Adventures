@@ -127,6 +127,12 @@ export const actions: Actions = {
             .where(eq(campingSites.id, campingSite.id));
         }
 
+        // A new version makes any open moderation review of this listing reload.
+        await db
+          .update(campingSites)
+          .set({ updatedAt: new Date() })
+          .where(eq(campingSites.id, campingSite.id));
+
         return { success: true, message: "Location updated successfully!" };
       } else {
         // Regular user submits alteration for location
