@@ -20,4 +20,13 @@ describe("tripSheetFacts", () => {
     expect(value(facts, "Amenities")).toBe("Water, Fire pits");
     expect(value(facts, "Fires")).toBe("Fire pits only");
   });
+
+  it("does not call water unlisted when there are water notes", () => {
+    const noted = tripSheetFacts("backpacking", { waterAvailability: "Creek at mile 4" });
+    expect(value(noted, "Water on the route")).toBeUndefined();
+    expect(value(noted, "Water notes")).toBe("Creek at mile 4");
+    expect(value(tripSheetFacts("backpacking", {}), "Water on the route")).toBe(
+      "Not listed, so carry all water"
+    );
+  });
 });

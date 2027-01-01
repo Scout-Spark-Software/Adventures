@@ -72,7 +72,15 @@ export function tripSheetFacts(kind: ListingKind, listing: Record<string, any>):
             ? ["Length", measure(listing.numberOfDays, "days")]
             : ["Time", measure(listing.duration, listing.durationUnit)],
           ["Camping style", CAMPING_STYLE_LABELS[listing.campingStyle]],
-          ["Water on the route", listing.waterSources ? "Yes" : "Not listed, so carry all water"],
+          [
+            "Water on the route",
+            // Backpacking's form records water only as notes, so don't contradict them.
+            listing.waterSources
+              ? "Yes"
+              : listing.waterAvailability
+                ? ""
+                : "Not listed, so carry all water",
+          ],
           ["Water notes", listing.waterAvailability],
           ["Permits", listing.permitsRequired],
           ["Parking", listing.parkingInfo],
