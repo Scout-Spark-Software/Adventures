@@ -16,6 +16,7 @@ if (!fs.existsSync(envFile)) {
 // it here would silently override that environment-specific value.
 const SKIP_KEYS = new Set(["R2_PUBLIC_URL"]);
 
+/** @type {Record<string, string>} */
 const obj = {};
 for (const line of fs.readFileSync(envFile, "utf8").split("\n")) {
   if (!line || line.startsWith("#")) continue;
