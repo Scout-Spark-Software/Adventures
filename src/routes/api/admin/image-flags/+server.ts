@@ -2,8 +2,8 @@ import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { requireAdmin } from "$lib/auth/middleware";
 import { db } from "$lib/db";
-import { imageFlags, files } from "$lib/db/schemas";
-import { eq, desc } from "drizzle-orm";
+import { imageFlags, files, hikes, campingSites, backpacking } from "$lib/db/schemas";
+import { eq, desc, inArray } from "drizzle-orm";
 import { deleteFile } from "$lib/storage/blob";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
 
@@ -27,7 +27,27 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     },
   });
 
-  return json(flags, { headers: { "Cache-Control": "no-store" } });
+  // Listing pages are addressed by slug, and a file only records the listing's id.
+  const ids = flags.flatMap((flag) => (flag.file ? [flag.file.entityId] : []));
+  const columns = { id: true, slug: true } as const;
+  const listings = ids.length
+    ? (
+        await Promise.all([
+          db.query.hikes.findMany({ columns, where: inArray(hikes.id, ids) }),
+          db.query.campingSites.findMany({ columns, where: inArray(campingSites.id, ids) }),
+          db.query.backpacking.findMany({ columns, where: inArray(backpacking.id, ids) }),
+        ])
+      ).flat()
+    : [];
+  const slugs = new Map(listings.map((listing) => [listing.id, listing.slug]));
+
+  return json(
+    flags.map((flag) => ({
+      ...flag,
+      listingSlug: (flag.file && slugs.get(flag.file.entityId)) ?? null,
+    })),
+    { headers: { "Cache-Control": "no-store" } }
+  );
 };
 
 export const PUT: RequestHandler = async ({ request, locals, url }) => {
