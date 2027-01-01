@@ -14,6 +14,7 @@ npm run build        # Build for production
 npm run preview      # Preview production build
 npm run check        # Type check with svelte-check
 npm run check:watch  # Type check in watch mode
+npm run verify       # Same checks as CI: unit tests, type check, eslint, build
 npm run lint         # Run prettier + eslint
 npm run lint:fix     # Auto-fix lint issues
 npm run format       # Auto-format with prettier
@@ -210,6 +211,7 @@ Required in `.env` (see `.env.example`):
 
 ## CI/CD
 
+- `.github/workflows/checks.yml` — unit tests, type check, ESLint and build; runs on PRs into `preview` and `main`, and both deploy workflows wait for it before migrating
 - `.github/workflows/deploy-preview.yml` — triggers on `preview` branch; runs `migrate`, then `wrangler deploy --env preview`, then validates the deployed URL via the reusable e2e workflow (`.github/workflows/e2e-tests.yml`)
 - `.github/workflows/deploy-prod.yml` — triggers on `main`; runs `migrate` job first, then deploys via `wrangler deploy` (deploy blocked if migrate fails); also deploys the scheduler Worker (`workers/scheduler/`)
 - The original Cloudflare Pages project (`adventure-spark`) is intentionally left intact and dormant as a rollback safety net (detach the affected custom domain from the Worker and reattach it to Pages). This rollback path is only guaranteed safe up until the next `db:migrate` run against the shared Neon database — see the Open Question in `docs/plans/2026-07-07-001-refactor-pages-to-workers-migration-plan.md` for when it's safe to delete the Pages project entirely.

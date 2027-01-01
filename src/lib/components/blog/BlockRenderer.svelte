@@ -1,5 +1,6 @@
 <script context="module" lang="ts">
   export interface Block {
+    id?: string;
     type: string;
     data: Record<string, unknown>;
   }

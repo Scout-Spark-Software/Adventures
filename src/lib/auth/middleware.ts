@@ -26,6 +26,7 @@ export function requireAuth(event: RequestEvent) {
 export function requireAdmin(event: RequestEvent) {
   const user = requireAuth(event);
   if (user.role !== "admin") {
+    if (event.url?.pathname.startsWith("/api/")) throw error(403, "Forbidden");
     throw redirect(302, "/");
   }
   return user;
@@ -40,6 +41,7 @@ export function requireAdmin(event: RequestEvent) {
 export function requireModerator(event: RequestEvent) {
   const user = requireAuth(event);
   if (user.role !== "admin") {
+    if (event.url?.pathname.startsWith("/api/")) throw error(403, "Forbidden");
     throw redirect(302, "/");
   }
   return user;

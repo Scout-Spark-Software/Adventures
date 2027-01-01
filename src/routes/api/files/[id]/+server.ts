@@ -5,8 +5,15 @@ import { files, hikes, campingSites, backpacking } from "$lib/db/schemas";
 import { eq, and } from "drizzle-orm";
 import { requireAuth } from "$lib/auth/middleware";
 import { deleteFile } from "$lib/storage/blob";
+import { findListingAccess } from "$lib/server/listing-lookup";
+import { canReadListingFiles } from "$lib/server/listing-visibility";
+import { isValidUuid } from "$lib/utils/uuid";
 
-export const GET: RequestHandler = async ({ params }) => {
+export const GET: RequestHandler = async ({ params, locals }) => {
+  if (!isValidUuid(params.id)) {
+    throw error(404, "File not found");
+  }
+
   const file = await db.query.files.findFirst({
     where: eq(files.id, params.id),
   });
@@ -15,8 +22,21 @@ export const GET: RequestHandler = async ({ params }) => {
     throw error(404, "File not found");
   }
 
-  return json(file, {
-    headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" },
+  const listing = await findListingAccess(file.entityType, file.entityId);
+  if (!canReadListingFiles(listing, locals.user)) {
+    throw error(404, "File not found");
+  }
+
+  // Strip the uploader's user ID from the response
+  const { uploadedBy: _uploadedBy, ...publicFile } = file;
+
+  return json(publicFile, {
+    headers: {
+      "Cache-Control":
+        listing?.status === "approved"
+          ? "public, s-maxage=3600, stale-while-revalidate=86400"
+          : "private, no-store",
+    },
   });
 };
 

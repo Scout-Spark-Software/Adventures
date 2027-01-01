@@ -9,8 +9,13 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+
   migrate:
     name: Run DB migrations
+    needs: checks
     runs-on: ubuntu-latest
     environment: production
 

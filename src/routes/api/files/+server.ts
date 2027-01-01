@@ -1,16 +1,28 @@
-import { json } from "@sveltejs/kit";
+import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { db } from "$lib/db";
-import { files, hikes, campingSites } from "$lib/db/schemas";
+import { files } from "$lib/db/schemas";
 import { eq, and } from "drizzle-orm";
+import { findListingAccess } from "$lib/server/listing-lookup";
+import { canReadListingFiles } from "$lib/server/listing-visibility";
+import { isValidUuid } from "$lib/utils/uuid";
 
-export const GET: RequestHandler = async ({ url }) => {
-  const entityType = url.searchParams.get("entity_type") as "hike" | "camping_site" | null;
+export const GET: RequestHandler = async ({ url, locals }) => {
+  const entityType = url.searchParams.get("entity_type");
   const entityId = url.searchParams.get("entity_id");
   const fileType = url.searchParams.get("file_type") as "image" | "document" | null;
 
-  if (!entityType || !entityId) {
-    return json({ error: "entity_type and entity_id are required" }, { status: 400 });
+  if (
+    (entityType !== "hike" && entityType !== "camping_site" && entityType !== "backpacking") ||
+    !entityId ||
+    !isValidUuid(entityId)
+  ) {
+    return json({ error: "Valid entity_type and entity_id are required" }, { status: 400 });
+  }
+
+  const listing = await findListingAccess(entityType, entityId);
+  if (!canReadListingFiles(listing, locals.user)) {
+    throw error(404, "Listing not found");
   }
 
   const conditions = [eq(files.entityType, entityType), eq(files.entityId, entityId)];
@@ -23,28 +35,16 @@ export const GET: RequestHandler = async ({ url }) => {
     where: and(...conditions),
   });
 
-  // Strip the uploader's user ID from the public response
+  // Strip the uploader's user ID from the response
   const publicResults = results.map(({ uploadedBy: _uploadedBy, ...rest }) => rest);
 
-  // Cache responses for approved entities
-  const entity =
-    entityType === "hike"
-      ? await db.query.hikes.findFirst({
-          columns: { status: true },
-          where: eq(hikes.id, entityId),
-        })
-      : await db.query.campingSites.findFirst({
-          columns: { status: true },
-          where: eq(campingSites.id, entityId),
-        });
-
-  if (entity?.status === "approved") {
-    return json(publicResults, {
-      headers: {
-        "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
-      },
-    });
-  }
-
-  return json(publicResults);
+  // Only responses for approved listings may be cached
+  return json(publicResults, {
+    headers: {
+      "Cache-Control":
+        listing?.status === "approved"
+          ? "public, s-maxage=3600, stale-while-revalidate=86400"
+          : "private, no-store",
+    },
+  });
 };
