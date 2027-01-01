@@ -34,6 +34,42 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
+      - name: TEMPORARY login diagnostic (prints no secret values)
+        if: github.event_name == 'pull_request'
+        env:
+          WORKOS_API_KEY: ${{ secrets.WORKOS_API_KEY }}
+          WORKOS_CLIENT_ID: ${{ secrets.WORKOS_CLIENT_ID }}
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL || vars.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+          TEST_ADMIN_EMAIL: ${{ secrets.TEST_ADMIN_EMAIL || vars.TEST_ADMIN_EMAIL }}
+          TEST_ADMIN_PASSWORD: ${{ secrets.TEST_ADMIN_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const e = process.env;
+          const api = "https://api.workos.com/user_management";
+          const site = await fetch("https://preview.adventurespark.org/login", { redirect: "manual" });
+          const siteId = new URL(site.headers.get("location")).searchParams.get("client_id");
+          console.log("client id matches preview site:", siteId === e.WORKOS_CLIENT_ID);
+          for (const who of ["USER", "ADMIN"]) {
+            const email = e[`TEST_${who}_EMAIL`], password = e[`TEST_${who}_PASSWORD`] ?? "";
+            const list = await fetch(`${api}/users?email=${encodeURIComponent(email)}`, {
+              headers: { authorization: `Bearer ${e.WORKOS_API_KEY}` },
+            });
+            const found = (await list.json()).data;
+            const auth = await fetch(`${api}/authenticate`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ grant_type: "password", client_id: e.WORKOS_CLIENT_ID,
+                client_secret: e.WORKOS_API_KEY, email, password }),
+            });
+            const body = await auth.json();
+            console.log(who, JSON.stringify({ lookupStatus: list.status, accountExists: found?.length > 0,
+              emailVerified: found?.[0]?.email_verified, passwordEmpty: password === "",
+              passwordHasOuterSpaces: password !== password.trim(), loginStatus: auth.status,
+              loginCode: body.code ?? body.error ?? null }));
+          }
+          JS
+
       - name: Run E2E tests
         # Deployed builds disable /api/auth/test-session, so signed-in tests can only
         # run against the local dev server.
