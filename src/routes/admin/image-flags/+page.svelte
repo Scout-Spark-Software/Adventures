@@ -43,17 +43,18 @@
   }
 
   function entityLink(flag: any) {
-    if (!flag.file) return null;
+    if (!flag.file || !flag.listingSlug) return null;
     const type = flag.file.entityType;
-    const id = flag.file.entityId;
-    if (type === "hike") return `/hikes/${id}#media`;
-    if (type === "camping_site") return `/camping/${id}#media`;
+    if (type === "hike") return `/hikes/${flag.listingSlug}#media`;
+    if (type === "camping_site") return `/camping/${flag.listingSlug}`;
+    if (type === "backpacking") return `/backpacking/${flag.listingSlug}`;
     return null;
   }
 
   function entityLabel(flag: any) {
     if (!flag.file) return "Unknown";
-    return flag.file.entityType === "hike" ? "Hike" : "Camping Site";
+    if (flag.file.entityType === "hike") return "Hike";
+    return flag.file.entityType === "backpacking" ? "Backpacking" : "Camping Site";
   }
 </script>
 

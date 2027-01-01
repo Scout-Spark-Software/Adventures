@@ -2,6 +2,9 @@
   import { ChevronRight, ExternalLink, CircleAlert } from "lucide-svelte";
   import type { PageData } from "./$types";
   import { invalidateAll } from "$app/navigation";
+  import ListingPreview from "$lib/components/moderation/ListingPreview.svelte";
+  import AlterationPreview from "$lib/components/moderation/AlterationPreview.svelte";
+  import { fieldLabel } from "$lib/moderation-preview";
 
   function entityUrl(item: { entityType: string; entity?: { slug?: string } | null }) {
     const slug = item.entity?.slug;
@@ -21,42 +24,47 @@
     return null;
   }
 
-  function formatAlterationValue(value: string | null | undefined, field: string) {
-    if (value === null || value === undefined || value === "") return "Not set";
-    if (field === "location") {
-      try {
-        const parsed = JSON.parse(value);
-        const location = "location" in parsed ? parsed.location : parsed;
-        if (!location) return "Not set";
-        return (
-          [
-            [location.address, location.city, location.state, location.postalCode, location.country]
-              .filter(Boolean)
-              .join(", "),
-            location.latitude != null && location.longitude != null
-              ? `${location.latitude}, ${location.longitude}`
-              : null,
-          ]
-            .filter(Boolean)
-            .join("\n") || "Not set"
-        );
-      } catch {
-        return value;
-      }
-    }
-    try {
-      const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) return JSON.stringify(parsed, null, 2);
-    } catch {
-      // Plain text values are not JSON.
-    }
-    return value;
-  }
-
   export let data: PageData;
 
   let processingItems = new Set<string>();
   let errors = new Map<string, string>();
+
+  type Item = PageData["queue"][number];
+
+  let selectedKey: string | null = null;
+  let selectedIndex = 0;
+
+  // Stay on the chosen item; once it leaves the queue, move to the one that took its place.
+  $: selected = pick(data.queue ?? [], selectedKey);
+
+  function pick(queue: Item[], key: string | null) {
+    const found = queue.findIndex((item: Item) => itemKey(item.entityType, item.entityId) === key);
+    if (found >= 0) selectedIndex = found;
+    return queue[Math.min(selectedIndex, queue.length - 1)] ?? null;
+  }
+
+  function itemName(item: Item): string {
+    if (item.entityType === "alteration") return item.target?.name ?? "Unknown listing";
+    return item.entity?.name ?? "Missing submission";
+  }
+
+  function itemLabel(item: Item) {
+    if (item.entityType !== "alteration")
+      return `New ${entityTypeLabel(item.entityType).toLowerCase()}`;
+    return item.entity ? `Edit: ${fieldLabel(item.entity.fieldName).toLowerCase()}` : "Edit";
+  }
+
+  function formatDate(value: string) {
+    return new Date(value).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+
+  function thumbnail(item: Item): string | null {
+    return item.details?.photos.find((file: any) => file.fileType === "image")?.fileUrl ?? null;
+  }
 
   function itemKey(entityType: string, entityId: string) {
     return `${entityType}:${entityId}`;
@@ -181,8 +189,8 @@
 
 <div class="grain"></div>
 
-<div class="relative z-10 min-h-screen pt-10 pb-16">
-  <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+<div class="relative z-10 min-h-screen pt-16 pb-16">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <!-- Breadcrumb -->
     <nav class="flex items-center gap-1.5 text-sm mb-6">
       <a href="/admin" class="text-stone-400 hover:text-stone-200 transition-colors">Admin</a>
@@ -202,225 +210,148 @@
       </div>
     </div>
 
-    {#if data.queue && data.queue.length > 0}
-      <div class="space-y-4">
-        {#each data.queue as item (item.entityId)}
-          {@const key = itemKey(item.entityType, item.entityId)}
-          {@const url = entityUrl(item)}
-          <div class="bg-white/5 border border-white/10 backdrop-blur-sm rounded-xl p-5">
-            <div class="flex items-start justify-between gap-4 mb-4">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap mb-2">
+    {#if selected}
+      {@const key = itemKey(selected.entityType, selected.entityId)}
+      {@const url =
+        selected.entityType === "alteration"
+          ? selected.target &&
+            entityUrl({ entityType: selected.target.entityType, entity: selected.target })
+          : entityUrl(selected)}
+      <div class="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <ul
+          class="max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-white/5 lg:max-h-[80vh]"
+        >
+          {#each data.queue as item (item.id)}
+            {@const active = item.id === selected.id}
+            <li class="border-b border-white/10 last:border-b-0">
+              <button
+                type="button"
+                aria-current={active ? "true" : undefined}
+                on:click={() => (selectedKey = itemKey(item.entityType, item.entityId))}
+                class="flex w-full items-center gap-3 p-3 text-left hover:bg-white/5 {active
+                  ? 'bg-emerald-500/10'
+                  : ''}"
+              >
+                {#if thumbnail(item)}
+                  <img
+                    src={thumbnail(item)}
+                    alt=""
+                    class="h-12 w-12 shrink-0 rounded-lg object-cover"
+                  />
+                {:else}
+                  <span class="h-12 w-12 shrink-0 rounded-lg bg-white/5"></span>
+                {/if}
+                <span class="min-w-0">
+                  <span class="block truncate font-semibold text-stone-100">{itemName(item)}</span>
                   <span
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border {entityTypeColor(
+                    class="mr-1 inline-flex rounded-full border px-2 text-xs {entityTypeColor(
                       item.entityType
-                    )}"
+                    )}">{itemLabel(item)}</span
                   >
-                    {entityTypeLabel(item.entityType)}
-                  </span>
-                  <span class="text-xs text-stone-500">
-                    {new Date(item.createdAt).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                </div>
-                {#if item.entity}
-                  <div class="flex items-center gap-2">
-                    {#if url}
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="text-lg font-bold text-stone-100 hover:text-emerald-300 transition-colors truncate"
-                      >
-                        {item.entity.name || `Alteration for ${item.entity.fieldName}`}
-                      </a>
-                      <ExternalLink size={14} class="shrink-0 text-stone-500" />
-                    {:else}
-                      <h3 class="text-lg font-bold text-stone-100 truncate">
-                        {item.entity.name || `Alteration for ${item.entity.fieldName}`}
-                      </h3>
-                    {/if}
-                  </div>
-                {/if}
-              </div>
+                  <span class="text-xs text-stone-500">{formatDate(item.createdAt)}</span>
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
 
-              <!-- Action buttons -->
-              <div class="flex shrink-0 items-center gap-2">
-                <button
-                  on:click={() =>
-                    moderateItem(
-                      item.entityType,
-                      item.entityId,
-                      "approved",
-                      item.entity?.updatedAt
-                    )}
-                  disabled={processingItems.has(key)}
-                  class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-emerald-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  {processingItems.has(key) ? "..." : "Approve"}
-                </button>
-                <button
-                  on:click={() =>
-                    moderateItem(
-                      item.entityType,
-                      item.entityId,
-                      "rejected",
-                      item.entity?.updatedAt
-                    )}
-                  disabled={processingItems.has(key)}
-                  class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-red-950 bg-red-400 hover:bg-red-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  {processingItems.has(key) ? "..." : "Reject"}
-                </button>
-                {#if data.userRole === "admin" && apiUrl(item)}
-                  <button
-                    on:click={() => deleteItem(item, item.entity?.name ?? item.entityId)}
-                    disabled={processingItems.has(key)}
-                    class="inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-lg border border-white/10 text-stone-400 hover:text-red-300 hover:border-red-500/40 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    title="Delete permanently"
-                  >
-                    Delete
-                  </button>
-                {/if}
-              </div>
+        <section class="min-w-0 rounded-xl border border-white/10 bg-white/5" aria-label="Preview">
+          <div
+            class="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 p-5"
+          >
+            <div class="min-w-0">
+              <span
+                class="inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold {entityTypeColor(
+                  selected.entityType
+                )}">{itemLabel(selected)}</span
+              >
+              <h2 class="mt-1 break-words text-2xl font-bold text-stone-100">
+                {itemName(selected)}
+              </h2>
+              <p class="text-xs text-stone-400">
+                {selected.entityType === "alteration" ? "Suggested" : "Submitted"} by
+                {selected.details?.submitter.name ?? "unknown user"}{selected.details?.submitter
+                  .unit
+                  ? ` · ${selected.details.submitter.unit}`
+                  : ""} · {formatDate(selected.createdAt)}
+              </p>
             </div>
 
-            {#if item.entity && item.entityType === "alteration"}
-              <div class="mb-4 rounded-lg border border-white/10 bg-black/10 p-4">
-                {#if item.target}
-                  <a
-                    href={entityUrl({ entityType: item.target.entityType, entity: item.target })}
-                    class="text-emerald-300 hover:underline text-sm font-medium"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    >{item.target.name} <ExternalLink size={12} class="inline" /></a
-                  >
-                {:else}
-                  <p class="text-amber-300 text-sm">Target listing is missing or invalid.</p>
-                {/if}
-                <p class="mt-2 text-xs uppercase tracking-wide text-stone-400">
-                  {item.entity.fieldName}
-                </p>
-                <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <p class="mb-1 text-xs text-stone-400">Recorded value</p>
-                    <p class="whitespace-pre-wrap break-words text-sm text-stone-300">
-                      {formatAlterationValue(item.entity.oldValue, item.entity.fieldName)}
-                    </p>
-                  </div>
-                  <div>
-                    <p class="mb-1 text-xs text-emerald-300">Proposed value</p>
-                    <p class="whitespace-pre-wrap break-words text-sm text-stone-100">
-                      {formatAlterationValue(item.entity.newValue, item.entity.fieldName)}
-                    </p>
-                  </div>
-                </div>
-                {#if item.entity.reason}
-                  <p class="mt-3 text-xs text-stone-400">Reason</p>
-                  <p class="whitespace-pre-wrap break-words text-sm text-stone-300">
-                    {item.entity.reason}
-                  </p>
-                {/if}
-              </div>
-            {/if}
-
-            {#if item.entity}
-              <!-- Metadata pills -->
-              <div class="flex flex-wrap gap-2 mb-3">
-                {#if item.entityType === "hike"}
-                  {#if item.entity.difficulty}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 capitalize"
-                    >
-                      {item.entity.difficulty.replace("_", " ")}
-                    </span>
-                  {/if}
-                  {#if item.entity.distance}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400"
-                    >
-                      {item.entity.distance}
-                      {item.entity.distanceUnit ?? "miles"}
-                    </span>
-                  {/if}
-                  {#if item.entity.duration}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400"
-                    >
-                      {item.entity.duration}
-                      {item.entity.durationUnit ?? "hours"}
-                    </span>
-                  {/if}
-                  {#if item.entity.trailType}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400 capitalize"
-                    >
-                      {item.entity.trailType.replace("_", " ")}
-                    </span>
-                  {/if}
-                {:else if item.entityType === "camping_site"}
-                  {#if item.entity.siteType}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-sky-500/15 text-sky-300 capitalize"
-                    >
-                      {item.entity.siteType.replace("_", " ")}
-                    </span>
-                  {/if}
-                  {#if item.entity.costPerNight}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400"
-                    >
-                      ${item.entity.costPerNight}/night
-                    </span>
-                  {/if}
-                  {#if item.entity.petPolicy}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400 capitalize"
-                    >
-                      Pets: {item.entity.petPolicy.replace("_", " ")}
-                    </span>
-                  {/if}
-                {:else if item.entityType === "backpacking"}
-                  {#if item.entity.difficulty}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 capitalize"
-                    >
-                      {item.entity.difficulty.replace("_", " ")}
-                    </span>
-                  {/if}
-                  {#if item.entity.distance}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400"
-                    >
-                      {item.entity.distance}
-                      {item.entity.distanceUnit ?? "miles"}
-                    </span>
-                  {/if}
-                  {#if item.entity.numberOfDays}
-                    <span
-                      class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/5 text-stone-400"
-                    >
-                      {item.entity.numberOfDays} day{item.entity.numberOfDays !== 1 ? "s" : ""}
-                    </span>
-                  {/if}
-                {/if}
-              </div>
-
-              {#if item.entity.description}
-                <p class="text-stone-400 text-sm line-clamp-3">{item.entity.description}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              {#if url}
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 rounded-lg border border-white/10 px-3 py-1.5 text-sm text-stone-300 hover:text-stone-100"
+                >
+                  Open full page <ExternalLink size={14} />
+                </a>
               {/if}
-            {/if}
-
-            {#if errors.has(key)}
-              <div class="mt-3 rounded-lg bg-red-500/10 border border-red-500/25 p-3">
-                <p class="text-sm text-red-300">{errors.get(key)}</p>
-              </div>
-            {/if}
+              {#if data.userRole === "admin" && apiUrl(selected)}
+                <button
+                  on:click={() => selected && deleteItem(selected, itemName(selected))}
+                  disabled={processingItems.has(key)}
+                  class="inline-flex items-center px-3 py-1.5 text-sm font-medium rounded-lg border border-white/10 text-stone-400 hover:text-red-300 hover:border-red-500/40 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  title="Delete permanently"
+                >
+                  Delete
+                </button>
+              {/if}
+              <button
+                on:click={() =>
+                  selected &&
+                  moderateItem(
+                    selected.entityType,
+                    selected.entityId,
+                    "rejected",
+                    selected.entity?.updatedAt
+                  )}
+                disabled={processingItems.has(key)}
+                class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-red-950 bg-red-400 hover:bg-red-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                {processingItems.has(key) ? "..." : "Reject"}
+              </button>
+              <button
+                on:click={() =>
+                  selected &&
+                  moderateItem(
+                    selected.entityType,
+                    selected.entityId,
+                    "approved",
+                    selected.entity?.updatedAt
+                  )}
+                disabled={processingItems.has(key)}
+                class="inline-flex items-center px-4 py-1.5 text-sm font-semibold rounded-lg text-emerald-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                {processingItems.has(key) ? "..." : "Approve"}
+              </button>
+            </div>
           </div>
-        {/each}
+
+          {#if errors.has(key)}
+            <div class="m-5 rounded-lg bg-red-500/10 border border-red-500/25 p-3">
+              <p class="text-sm text-red-300">{errors.get(key)}</p>
+            </div>
+          {/if}
+
+          {#key selected.id}
+            {#if selected.entityType === "alteration" && selected.entity}
+              {#if !selected.target}
+                <p class="px-5 py-3 text-sm text-amber-300">
+                  Target listing is missing or invalid.
+                </p>
+              {/if}
+              <AlterationPreview alteration={selected.entity} details={selected.details} />
+            {:else if selected.entity && selected.details?.listing}
+              <ListingPreview type={selected.entityType} details={selected.details} />
+            {:else}
+              <p class="p-5 text-sm text-amber-300">
+                This submission no longer exists. Reject it to clear it from the queue.
+              </p>
+            {/if}
+          {/key}
+        </section>
       </div>
     {:else}
       <div class="text-center py-20">
