@@ -7,6 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { error } from "@sveltejs/kit";
 import { env } from "$env/dynamic/private";
+import { stripImageMetadata } from "./image-metadata";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
 const ALLOWED_DOCUMENT_TYPES = [
@@ -94,15 +95,26 @@ export async function uploadFile(
   const bucket = getBucketName();
   const key = toKey(path);
 
-  const arrayBuffer = await file.arrayBuffer();
+  let body: Uint8Array = new Uint8Array(await file.arrayBuffer());
+  let contentType = file.type;
+
+  // Photos are public, so remove location and device metadata before storing them.
+  if (fileType === "image") {
+    const cleaned = stripImageMetadata(body);
+    if (!cleaned) {
+      throw error(400, "That file is not a readable JPEG, PNG or WebP image");
+    }
+    body = cleaned.bytes;
+    contentType = cleaned.mimeType;
+  }
 
   await client.send(
     new PutObjectCommand({
       Bucket: bucket,
       Key: key,
-      Body: new Uint8Array(arrayBuffer),
-      ContentType: file.type,
-      ContentLength: file.size,
+      Body: body,
+      ContentType: contentType,
+      ContentLength: body.length,
       // Paths include a timestamp so the content never changes at a given key.
       // Immutable caching maximises CDN cache hit rates and reduces R2 egress.
       CacheControl: "public, max-age=31536000, immutable",

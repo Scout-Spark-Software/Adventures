@@ -42,6 +42,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 
 export const PATCH: RequestHandler = async (event) => {
   const user = requireAuth(event);
+  if (!isValidUuid(event.params.id)) throw error(404, "File not found");
 
   const file = await db.query.files.findFirst({
     where: eq(files.id, event.params.id),
@@ -103,6 +104,7 @@ export const PATCH: RequestHandler = async (event) => {
 
 export const DELETE: RequestHandler = async (event) => {
   const user = requireAuth(event);
+  if (!isValidUuid(event.params.id)) throw error(404, "File not found");
 
   const file = await db.query.files.findFirst({
     where: eq(files.id, event.params.id),
@@ -117,10 +119,14 @@ export const DELETE: RequestHandler = async (event) => {
     throw error(403, "Not authorized to delete this file");
   }
 
-  // Fire-and-forget R2 deletion — don't block the response on it
-  deleteFile(new URL(file.fileUrl).pathname).catch((err) =>
-    console.error("R2 deletion failed for file", file.id, err)
-  );
+  // Finish the storage delete before responding: Workers may cancel unawaited work, and
+  // dropping the record first would leave the file public with nothing pointing to it.
+  try {
+    await deleteFile(new URL(file.fileUrl).pathname);
+  } catch (err) {
+    console.error("R2 deletion failed for file", file.id, err);
+    throw error(502, "Could not delete the file. Please try again.");
+  }
 
   // Delete from database
   await db.delete(files).where(eq(files.id, event.params.id));
