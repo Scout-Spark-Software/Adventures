@@ -58,14 +58,12 @@ export const PUT: RequestHandler = async ({ request, locals }) => {
     // Flag is valid — image is inappropriate. Delete the image.
     const file = flag.file;
     if (file) {
-      // Extract pathname from URL for blob deletion
-      // Vercel Blob URLs are like: https://<hash>.public.blob.vercel-storage.com/<pathname>
       try {
-        const blobUrl = new URL(file.fileUrl);
-        const pathname = blobUrl.pathname.slice(1); // remove leading /
-        await deleteFile(pathname);
-      } catch {
-        // If blob deletion fails, still remove DB record
+        await deleteFile(new URL(file.fileUrl).pathname);
+      } catch (err) {
+        // Keep the record and the flag pending so the image is not left public and forgotten.
+        console.error("R2 deletion failed for flagged file", file.id, err);
+        throw error(502, "Could not delete the image. Please try again.");
       }
       await db.delete(files).where(eq(files.id, file.id));
     }
