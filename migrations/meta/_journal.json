@@ -15,6 +15,13 @@
       "when": 1798839986379,
       "tag": "0001_schema_since_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798842865332,
+      "tag": "0002_neat_amphibian",
+      "breakpoints": true
     }
   ]
 }
