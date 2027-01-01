@@ -103,7 +103,7 @@ All three use:
 - `hooks.server.ts` validates JWT and populates `event.locals.user`
 - User roles: `admin`, `moderator`, `user` (in practice only `admin` is checked separately)
 - Protected routes use auth middleware from `$lib/auth/middleware.ts`
-- Email verification: `/verify-email` handles 6-digit code post-signup
+- Sign-up, sign-in and email verification happen on the WorkOS AuthKit hosted pages
 
 ### API Pattern
 
@@ -176,7 +176,6 @@ PUT               /api/users/[id]/role            - Admin role assignment
 /                      - Homepage (featured hikes + camping, stats)
 /login                 - Login
 /signup                - Signup
-/verify-email          - Email verification (6-digit code)
 /logout                - Server logout
 /profile               - User profile + change password
 /hikes                 - Hike listing with filters

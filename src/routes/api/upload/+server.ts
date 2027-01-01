@@ -8,7 +8,7 @@ import { db } from "$lib/db";
 import { files, hikes, campingSites, backpacking } from "$lib/db/schemas";
 import { eq, and, count } from "drizzle-orm";
 
-const MAX_PHOTOS_PER_ENTITY = 6;
+const MAX_FILES_PER_ENTITY = 6; // per file type
 
 export const POST: RequestHandler = async (event) => {
   const user = requireAuth(event);
@@ -19,7 +19,7 @@ export const POST: RequestHandler = async (event) => {
   const entityType = formData.get("entity_type") as "hike" | "camping_site" | "backpacking";
   const entityId = formData.get("entity_id") as string;
   const fileType = formData.get("file_type") as "image" | "document";
-  const isBanner = formData.get("is_banner") === "true";
+  const wantsBanner = formData.get("is_banner") === "true";
 
   if (!file) {
     throw error(400, "File is required");
@@ -63,22 +63,26 @@ export const POST: RequestHandler = async (event) => {
     throw error(404, "Entity not found");
   }
 
-  // Enforce photo limit for images
-  if (fileType === "image") {
-    const [{ value: existingCount }] = await db
-      .select({ value: count() })
-      .from(files)
-      .where(
-        and(
-          eq(files.entityType, entityType),
-          eq(files.entityId, entityId),
-          eq(files.fileType, "image")
-        )
-      );
-    if (existingCount >= MAX_PHOTOS_PER_ENTITY) {
-      throw error(400, `Photo limit reached. Maximum ${MAX_PHOTOS_PER_ENTITY} photos per item.`);
-    }
+  const [{ value: existingCount }] = await db
+    .select({ value: count() })
+    .from(files)
+    .where(
+      and(
+        eq(files.entityType, entityType),
+        eq(files.entityId, entityId),
+        eq(files.fileType, fileType)
+      )
+    );
+  if (existingCount >= MAX_FILES_PER_ENTITY) {
+    const label = fileType === "image" ? "photos" : "documents";
+    throw error(400, `Limit reached. Maximum ${MAX_FILES_PER_ENTITY} ${label} per item.`);
   }
+
+  // Only the listing's owner or an admin chooses its cover photo.
+  const isBanner =
+    wantsBanner &&
+    fileType === "image" &&
+    (user.role === "admin" || entityExists.createdBy === user.id);
 
   // Generate unique path (sanitize filename to prevent path traversal)
   const timestamp = Date.now();
@@ -89,7 +93,7 @@ export const POST: RequestHandler = async (event) => {
   const { url } = await uploadFile(file, fileType, path);
 
   // If this is flagged as banner, clear existing banner first
-  if (isBanner && fileType === "image") {
+  if (isBanner) {
     await db
       .update(files)
       .set({ isBanner: false })
@@ -114,7 +118,7 @@ export const POST: RequestHandler = async (event) => {
       fileSize: file.size,
       mimeType: file.type,
       uploadedBy: user.id,
-      isBanner: isBanner && fileType === "image",
+      isBanner,
     })
     .returning();
 

@@ -51,8 +51,9 @@ export const GET: RequestHandler = async ({ url }) => {
   const userIds = results.map((r) => r.userId);
   const attributionMap = userIds.length > 0 ? await getAttributions(userIds) : new Map();
 
-  const ratingsWithAttribution = results.map((r) => {
-    const attr = attributionMap.get(r.userId);
+  // Reviewers are identified by their chosen attribution only, never by account ID.
+  const ratingsWithAttribution = results.map(({ userId, ...r }) => {
+    const attr = attributionMap.get(userId);
     return {
       ...r,
       submitterName: attr?.displayName ?? null,

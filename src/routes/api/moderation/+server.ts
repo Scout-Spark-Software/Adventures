@@ -15,6 +15,7 @@ import { parseLimit, parseOffset } from "$lib/utils/pagination";
 import { getAlterationTarget, isReviewType, isReviewStatus } from "$lib/server/alteration-values";
 import { reviewListing, reviewAlteration } from "$lib/server/review-moderation";
 import { isValidUuid } from "$lib/utils/uuid";
+import { addModerationDetails } from "$lib/server/moderation-details";
 
 export const GET: RequestHandler = async (event) => {
   requireModerator(event);
@@ -118,7 +119,9 @@ export const GET: RequestHandler = async (event) => {
     };
   });
 
-  return json(enrichedItems, { headers: { "Cache-Control": "no-store" } });
+  return json(await addModerationDetails(enrichedItems), {
+    headers: { "Cache-Control": "no-store" },
+  });
 };
 
 export const PUT: RequestHandler = async (event) => {

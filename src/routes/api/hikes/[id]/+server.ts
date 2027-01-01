@@ -95,9 +95,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     throw error(404, "Hike not found");
   }
 
+  // The submitter's account ID is only needed here; it is not part of the response.
+  const { createdBy, ...listing } = hike;
+
   // Normalize LEFT JOIN results: null out nested objects when join missed
   const result = {
-    ...hike,
+    ...listing,
     address: hike.address?.id != null ? hike.address : null,
     council: hike.council?.id != null ? hike.council : null,
     ratingAggregate:
@@ -110,7 +113,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         : null,
   };
 
-  const attribution = await getAttribution(hike.createdBy);
+  const attribution = await getAttribution(createdBy);
   const resultWithAttribution = {
     ...result,
     submitterName: attribution.displayName,

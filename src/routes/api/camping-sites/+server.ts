@@ -121,7 +121,6 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       firePolicy: campingSites.firePolicy,
       status: campingSites.status,
       featured: campingSites.featured,
-      createdBy: campingSites.createdBy,
       createdAt: campingSites.createdAt,
       updatedAt: campingSites.updatedAt,
       address: {

@@ -44,7 +44,6 @@ export const load: PageServerLoad = async ({ locals }) => {
         slug: hikes.slug,
         status: hikes.status,
         featured: hikes.featured,
-        createdBy: hikes.createdBy,
         createdAt: hikes.createdAt,
         updatedAt: hikes.updatedAt,
         address: {
@@ -96,7 +95,6 @@ export const load: PageServerLoad = async ({ locals }) => {
         slug: campingSites.slug,
         status: campingSites.status,
         featured: campingSites.featured,
-        createdBy: campingSites.createdBy,
         createdAt: campingSites.createdAt,
         updatedAt: campingSites.updatedAt,
         address: {
@@ -145,7 +143,6 @@ export const load: PageServerLoad = async ({ locals }) => {
         campingStyle: backpacking.campingStyle,
         status: backpacking.status,
         featured: backpacking.featured,
-        createdBy: backpacking.createdBy,
         createdAt: backpacking.createdAt,
         updatedAt: backpacking.updatedAt,
         address: {
