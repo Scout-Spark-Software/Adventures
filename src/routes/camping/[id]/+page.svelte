@@ -249,8 +249,15 @@
       const res = await fetch(`/api/camping-sites/${data.campingSite.slug}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cubCampingApproved: next }),
+        body: JSON.stringify({
+          cubCampingApproved: next,
+          addressId: data.campingSite.addressId,
+        }),
       });
+      if (res.status === 409) {
+        cubApprovalError = "The location has changed. Reload the page and check it again.";
+        return;
+      }
       if (!res.ok) throw new Error();
       data.campingSite = { ...data.campingSite, cubCampingApproved: next };
     } catch {

@@ -76,9 +76,10 @@ describe.each(tables)("saving a location for %s", (name, table) => {
     `);
   });
 
-  it("updates the listing's address", async () => {
+  it("moves the listing to a new address, leaving the old one for others sharing it", async () => {
     expect(await saveListingLocation(table, LISTING, OLD, { city: "new" })).toBe(true);
-    expect(await cities()).toEqual(["moved", "new"]);
+    expect(await cities()).toEqual(["moved", "new", "old"]);
+    expect([OLD, MOVED]).not.toContain(await addressOf());
   });
 
   it("changes nothing if the listing was moved to another address meanwhile", async () => {
