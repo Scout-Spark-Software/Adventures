@@ -7,4 +7,4 @@ import { db } from "$lib/db";
  * edit being submitted while its listing is deleted.
  */
 export const lockListing = (id: string) =>
-  db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
+  db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${id.toLowerCase()}, 0))`);
