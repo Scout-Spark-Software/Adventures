@@ -11,6 +11,8 @@ type Location = Omit<typeof addresses.$inferInsert, "id">;
  *
  * The listing is written first, the order location approval locks rows in, and its new version
  * makes any open moderation review of it reload.
+ *
+ * A moved campsite loses its Cub Scout approval, which was given for the old place.
  */
 export async function saveListingLocation(
   table: typeof hikes | typeof campingSites | typeof backpacking,
@@ -23,9 +25,14 @@ export async function saveListingLocation(
     addressId ? eq(table.addressId, addressId) : isNull(table.addressId)
   );
 
+  const touched = {
+    updatedAt: new Date(),
+    ...(table === campingSites && { cubCampingApproved: false }),
+  };
+
   if (addressId) {
     const [saved] = await db.batch([
-      db.update(table).set({ updatedAt: new Date() }).where(unmoved).returning({ id: table.id }),
+      db.update(table).set(touched).where(unmoved).returning({ id: table.id }),
       db
         .update(addresses)
         .set(location)
@@ -44,7 +51,7 @@ export async function saveListingLocation(
     db.insert(addresses).values({ id, ...location }),
     db
       .update(table)
-      .set({ addressId: id, updatedAt: new Date() })
+      .set({ ...touched, addressId: id })
       .where(unmoved)
       .returning({ id: table.id }),
     // Drops the address again if the listing did not take it.
