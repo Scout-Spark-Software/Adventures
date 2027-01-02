@@ -26,6 +26,7 @@ vi.mock("$lib/db", async () => {
 });
 
 import { deleteListingRecords } from "./delete-listing";
+import { lockListing } from "./listing-lock";
 
 const types = [
   ["hike", "hikes", "hike_id"],
@@ -77,5 +78,19 @@ describe.each(types)("deleting a %s", (type, table, column) => {
     expect((await holder.pg.query(`SELECT 1 FROM ${table} WHERE id = '${doomed}'`)).rows).toEqual(
       []
     );
+  });
+});
+
+describe("listing lock", () => {
+  it("runs on Postgres and lasts until the transaction ends", async () => {
+    const id = crypto.randomUUID();
+    const held = async () =>
+      (await holder.pg.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'")).rows.length;
+
+    await holder.pg.exec("BEGIN");
+    await lockListing(id);
+    expect(await held()).toBe(1);
+    await holder.pg.exec("COMMIT");
+    expect(await held()).toBe(0);
   });
 });

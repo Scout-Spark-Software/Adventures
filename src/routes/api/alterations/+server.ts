@@ -13,6 +13,7 @@ import {
 } from "$lib/server/review-moderation";
 import { parseLimit, parseOffset } from "$lib/utils/pagination";
 import { isValidUuid } from "$lib/utils/uuid";
+import { lockListing } from "$lib/server/listing-lock";
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const status = url.searchParams.get("status");
@@ -132,7 +133,9 @@ export const POST: RequestHandler = async (event) => {
       ? JSON.stringify(await getLocationSnapshot(listing.addressId))
       : serializeAlterationValue((listing as unknown as Record<string, unknown>)[fieldName]);
   const id = crypto.randomUUID();
-  const [inserted] = await db.batch([
+  const [, inserted] = await db.batch([
+    // Waits out a deletion of this listing, and makes one wait for this proposal.
+    lockListing(hikeId || campingSiteId || backpackingId),
     db
       .insert(alterations)
       .values({
