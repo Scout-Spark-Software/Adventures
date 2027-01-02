@@ -18,6 +18,8 @@
   let kind: NearbyKind | "" = "";
   let locating = false;
   let problem = "";
+  // A slow location answer must not replace a town or state picked after asking.
+  let lookup = 0;
 
   $: townList = towns(data.places);
   $: states = [...new Set(data.places.flatMap((p) => (p.state ? [p.state] : [])))].sort();
@@ -30,8 +32,10 @@
       return;
     }
     locating = true;
+    const asked = ++lookup;
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (asked !== lookup) return;
         origin = { latitude: coords.latitude, longitude: coords.longitude };
         originLabel = "you";
         town = "";
@@ -39,6 +43,7 @@
         locating = false;
       },
       () => {
+        if (asked !== lookup) return;
         problem = "We couldn't get your location. Pick a town or state instead.";
         locating = false;
       },
@@ -46,7 +51,13 @@
     );
   }
 
+  function cancelLookup() {
+    lookup += 1;
+    locating = false;
+  }
+
   function pickTown() {
+    cancelLookup();
     const picked = townList.find((t) => t.label === town);
     origin = picked ?? null;
     originLabel = picked?.label ?? "";
@@ -100,7 +111,11 @@
         </label>
         <label class="text-sm font-medium text-stone-700">
           State
-          <select bind:value={state} class="mt-1 w-full rounded-lg border-stone-300">
+          <select
+            bind:value={state}
+            on:change={cancelLookup}
+            class="mt-1 w-full rounded-lg border-stone-300"
+          >
             <option value="">All states</option>
             {#each states as s (s)}
               <option value={s}>{s}</option>
