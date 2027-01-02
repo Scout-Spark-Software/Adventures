@@ -93,4 +93,15 @@ describe("listing lock", () => {
     await holder.pg.exec("COMMIT");
     expect(await held()).toBe(0);
   });
+
+  it("is the same lock however the ID is capitalised", async () => {
+    const id = crypto.randomUUID();
+    await holder.pg.exec("BEGIN");
+    await lockListing(id);
+    await lockListing(id.toUpperCase());
+    // Taking one lock twice leaves a single row.
+    const { rows } = await holder.pg.query("SELECT 1 FROM pg_locks WHERE locktype = 'advisory'");
+    await holder.pg.exec("COMMIT");
+    expect(rows.length).toBe(1);
+  });
 });
