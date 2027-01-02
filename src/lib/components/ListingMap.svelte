@@ -13,6 +13,10 @@
     color: "emerald" | "indigo" | "amber";
   }> = [];
   export let height: string = "calc(100vh - 280px)";
+  /** Where distances are measured from, shown as a dot. */
+  export let origin: { latitude: number; longitude: number } | null = null;
+  /** With an origin, zoom to it and this many of the first markers, not to all of them. */
+  export let focus = 8;
 
   const colorMap: Record<string, string> = {
     emerald: "#059669",
@@ -54,13 +58,14 @@
     activeLayerId = id;
   }
 
-  function renderMarkers() {
+  // Takes its inputs as arguments so the reactive statement below reruns when they change.
+  function renderMarkers(list: typeof markers, from: typeof origin) {
     if (!map || !leaflet || !markerLayer) return;
     markerLayer.clearLayers();
 
     const bounds: [number, number][] = [];
 
-    for (const m of markers) {
+    for (const m of list) {
       const icon = makeIcon(m.color);
       const marker = leaflet.marker([m.lat, m.lng], { icon }).addTo(markerLayer);
 
@@ -73,6 +78,16 @@
       );
 
       bounds.push([m.lat, m.lng]);
+    }
+
+    if (from) {
+      const here: [number, number] = [from.latitude, from.longitude];
+      leaflet
+        .circleMarker(here, { radius: 8, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 })
+        .bindTooltip("Starting point")
+        .addTo(markerLayer);
+      bounds.splice(focus);
+      bounds.push(here);
     }
 
     if (bounds.length === 1) {
@@ -96,16 +111,15 @@
       .addTo(map);
 
     markerLayer = leaflet.layerGroup().addTo(map);
-    renderMarkers();
   });
 
   onDestroy(() => {
     if (map) map.remove();
   });
 
-  // Re-render when markers prop changes
+  // Draws once the map is ready, and again when the markers or the origin change.
   $: if (map && leaflet && markerLayer) {
-    renderMarkers();
+    renderMarkers(markers, origin);
   }
 </script>
 
