@@ -1,7 +1,6 @@
 import { marked } from "marked";
 import sanitizeHtml from "sanitize-html";
 import { error } from "@sveltejs/kit";
-import { workosAuth } from "$lib/server/workos";
 import { headingId } from "$lib/utils/slugify";
 import type { PageServerLoad } from "./$types";
 
@@ -57,9 +56,7 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
   const toc: { id: string; text: string; level: number }[] = [];
 
   // Prefer the structured blocks column; fall back to legacy body
-  const rawBlocks = post.blocks
-    ? (post.blocks as { blocks?: Block[] }).blocks ?? []
-    : null;
+  const rawBlocks = post.blocks ? ((post.blocks as { blocks?: Block[] }).blocks ?? []) : null;
 
   if (Array.isArray(rawBlocks) && rawBlocks.length > 0) {
     blocks = rawBlocks.map(sanitizeBlock);
@@ -107,17 +104,8 @@ export const load: PageServerLoad = async ({ params, fetch }) => {
     }
   }
 
-  let authorName: string | null = null;
-  try {
-    const user = await workosAuth.getUser(post.authorId);
-    const first = user.firstName ?? "";
-    const last = user.lastName ?? "";
-    if (first || last) {
-      authorName = last ? `${first} ${last.charAt(0).toUpperCase()}.` : first;
-    }
-  } catch {
-    // WorkOS lookup failed — omit gracefully
-  }
+  // Posts are published under the site's name, not the writer's.
+  const authorName = "Adventure Spark";
 
   return { post, blocks, content, toc, seriesData: seriesData ?? null, authorName };
 };
