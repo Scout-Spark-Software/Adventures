@@ -296,10 +296,6 @@
     <meta property="og:image" content={data.backpacking.bannerImageUrl} />
     <meta name="twitter:image" content={data.backpacking.bannerImageUrl} />
   {/if}
-  <meta
-    name="twitter:card"
-    content={data.backpacking.bannerImageUrl ? "summary_large_image" : "summary"}
-  />
   {#if data.address?.latitude && data.address?.longitude}
     <meta name="geo.position" content="{data.address.latitude};{data.address.longitude}" />
     <meta name="ICBM" content="{data.address.latitude}, {data.address.longitude}" />
