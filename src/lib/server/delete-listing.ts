@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db } from "$lib/db";
 import { backpacking, campingSites, hikes } from "$lib/db/schemas";
 import type { ListingType } from "./alteration-values";
+import { lockListing } from "./listing-lock";
 
 const listings = {
   hike: { table: hikes, alterationColumn: sql.identifier("hike_id") },
@@ -45,6 +46,7 @@ export async function deleteListingRecords(type: ListingType, id: string): Promi
     )
     SELECT file_url FROM removed_files
   `);
-  const [, , result] = await db.batch([lockQueue, lockAlterations, remove]);
+  // No suggested edit can be submitted between these statements, so the queue lock sees them all.
+  const [, , , result] = await db.batch([lockListing(id), lockQueue, lockAlterations, remove]);
   return (result.rows as { file_url: string }[]).map((row) => row.file_url);
 }
