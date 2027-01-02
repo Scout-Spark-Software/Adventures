@@ -1,5 +1,6 @@
 <script lang="ts">
   import { LocateFixed } from "lucide-svelte";
+  import ListingMap from "$lib/components/ListingMap.svelte";
   import { rankPlaces, towns, type NearbyKind, type Point } from "$lib/nearby";
   import type { PageData } from "./$types";
 
@@ -24,6 +25,21 @@
   $: townList = towns(data.places);
   $: states = [...new Set(data.places.flatMap((p) => (p.state ? [p.state] : [])))].sort();
   $: results = rankPlaces(data.places, { origin, state, kind });
+  const COLORS = { hike: "emerald", camping: "indigo", backpacking: "amber" } as const;
+  $: markers = results.flatMap((p) =>
+    p.latitude === null || p.longitude === null
+      ? []
+      : [
+          {
+            id: `${p.kind}/${p.slug}`,
+            name: p.name,
+            lat: p.latitude,
+            lng: p.longitude,
+            href: `/${KINDS[p.kind].path}/${p.slug}`,
+            color: COLORS[p.kind],
+          },
+        ]
+  );
 
   function useMyLocation() {
     problem = "";
@@ -81,7 +97,8 @@
   <div class="max-w-3xl mx-auto px-4 sm:px-6 py-8">
     <h1 class="text-2xl font-black text-stone-900">Places near you</h1>
     <p class="mt-1 text-sm text-stone-600">
-      Your location is used only on this page, in your browser. We don't send or store it.
+      Your location stays in your browser; we don't send or store it. The map pictures come from a
+      map service, which can tell what area you're looking at.
     </p>
 
     <div class="mt-5 bg-white rounded-2xl border border-stone-200 p-4 space-y-3">
@@ -146,7 +163,15 @@
     {#if results.length === 0}
       <p class="mt-2 text-sm text-stone-500">Nothing matches. Try another state or type.</p>
     {/if}
-    <ul class="mt-2 space-y-2">
+    {#if markers.length > 0}
+      <div class="mt-2">
+        <ListingMap {markers} {origin} height="360px" />
+      </div>
+      <p class="mt-1 text-xs text-stone-500">
+        Green: hikes. Purple: campsites. Orange: backpacking.
+      </p>
+    {/if}
+    <ul class="mt-3 space-y-2">
       {#each results as p (`${p.kind}/${p.slug}`)}
         <li>
           <a
