@@ -7,11 +7,13 @@
   import FavoriteButton from "$lib/components/FavoriteButton.svelte";
   import LogCompletionButton from "$lib/components/LogCompletionButton.svelte";
   import ShareButton from "$lib/components/ShareButton.svelte";
+  import TripSheetLink from "$lib/components/TripSheetLink.svelte";
   import ModerationBadge from "$lib/components/ModerationBadge.svelte";
   import Badge from "$lib/components/Badge.svelte";
   import Tabs from "$lib/components/Tabs.svelte";
   import NotesSection from "$lib/components/NotesSection.svelte";
   import DescriptionSection from "$lib/components/detail-pages/DescriptionSection.svelte";
+  import ProgramLevels from "$lib/components/ProgramLevels.svelte";
   import CampingAmenities from "$lib/components/camping/CampingAmenities.svelte";
   import CampingFacilities from "$lib/components/camping/CampingFacilities.svelte";
   import CampingPolicies from "$lib/components/camping/CampingPolicies.svelte";
@@ -236,6 +238,35 @@
   let isDeleting = false;
   let deleteError: string | null = null;
 
+  let isSavingCubApproval = false;
+  let cubApprovalError: string | null = null;
+
+  async function toggleCubApproval() {
+    isSavingCubApproval = true;
+    cubApprovalError = null;
+    const next = !data.campingSite.cubCampingApproved;
+    try {
+      const res = await fetch(`/api/camping-sites/${data.campingSite.slug}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cubCampingApproved: next,
+          addressId: data.campingSite.addressId,
+        }),
+      });
+      if (res.status === 409) {
+        cubApprovalError = "The location has changed. Reload the page and check it again.";
+        return;
+      }
+      if (!res.ok) throw new Error();
+      data.campingSite = { ...data.campingSite, cubCampingApproved: next };
+    } catch {
+      cubApprovalError = "Couldn't save. Please try again.";
+    } finally {
+      isSavingCubApproval = false;
+    }
+  }
+
   async function deleteCampingSite() {
     if (
       !confirm(
@@ -352,6 +383,7 @@
         <ChevronLeft size={24} class="text-indigo-600" />
       </a>
       <div class="flex items-center gap-2">
+        <TripSheetLink href="/trip-sheet/camping/{data.campingSite.slug}" />
         <ShareButton
           title={data.campingSite.name}
           description={data.campingSite.description ?? ""}
@@ -482,6 +514,23 @@
     <Tabs {tabs} bind:activeTab fullWidth>
       {#if activeTab === "details"}
         <div class="space-y-6">
+          <ProgramLevels kind="camping_site" listing={data.campingSite}>
+            {#if isAdmin}
+              <button
+                type="button"
+                on:click={toggleCubApproval}
+                disabled={isSavingCubApproval}
+                class="mt-2 text-sm font-semibold text-emerald-700 underline disabled:opacity-50"
+              >
+                {data.campingSite.cubCampingApproved
+                  ? "Remove Cub Scout approval"
+                  : "Mark as council-approved for Cub Scouts"}
+              </button>
+              {#if cubApprovalError}
+                <p class="text-sm text-red-600">{cubApprovalError}</p>
+              {/if}
+            {/if}
+          </ProgramLevels>
           <DescriptionSection description={data.campingSite.description} title="About This Site" />
           <CampingAmenities amenities={data.campingSite.amenities} />
           <CampingFacilities facilities={data.campingSite.facilities} />

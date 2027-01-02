@@ -55,7 +55,7 @@ beforeAll(async () => {
       if (column.name === "id") sql += " PRIMARY KEY DEFAULT gen_random_uuid()";
       if (column.getSQLType() === "timestamp") sql += " DEFAULT now()";
       if (column.name === "status") sql += " DEFAULT 'pending'";
-      if (column.name === "featured") sql += " DEFAULT false";
+      if (typeof column.default === "boolean") sql += ` DEFAULT ${column.default}`;
       if (column.notNull) sql += " NOT NULL";
       return sql;
     });
@@ -208,7 +208,8 @@ describe.each(["hike", "camping_site", "backpacking"] as const)("%s alterations"
       .insert(schema.addresses)
       .values({ city: "Old Town", state: "CA", latitude: 40.1, longitude: -120.2 })
       .returning();
-    const listing = await makeListing(type, { addressId: address.id });
+    const approval = type === "camping_site" ? { cubCampingApproved: true } : {};
+    const listing = await makeListing(type, { addressId: address.id, ...approval });
     const neighbor = await makeListing(type, { addressId: address.id });
     const snapshot = JSON.stringify(await getLocationSnapshot(address.id));
     const proposed = JSON.stringify({ city: "New Town", state: "OR" });
@@ -219,5 +220,6 @@ describe.each(["hike", "camping_site", "backpacking"] as const)("%s alterations"
     expect(moved.addressId).not.toBe(address.id);
     expect((await read(type, neighbor.id)).addressId).toBe(address.id);
     expect((await getLocationSnapshot(moved.addressId as string)).location?.city).toBe("New Town");
+    if (type === "camping_site") expect(moved.cubCampingApproved).toBe(false);
   });
 });

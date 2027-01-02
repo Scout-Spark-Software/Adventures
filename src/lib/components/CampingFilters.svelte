@@ -52,6 +52,9 @@
     : [];
   let reservationRequired = currentFilters.reservationRequired === "true";
   let statusFilter = currentFilters.status || "";
+  // Reactive so Back and Forward, which reuse this component, update the checkbox.
+  let cubApproved = false;
+  $: cubApproved = currentFilters.cubApproved === "true";
 
   // Mobile drawer state
   let isDrawerOpen = false;
@@ -119,6 +122,7 @@
     if (selectedAmenities.length > 0) params.set("amenities", selectedAmenities.join(","));
     if (selectedFacilities.length > 0) params.set("facilities", selectedFacilities.join(","));
     if (reservationRequired) params.set("reservationRequired", "true");
+    if (cubApproved) params.set("cubApproved", "true");
     if (isAdmin && statusFilter) params.set("status", statusFilter);
 
     const queryString = params.toString();
@@ -142,6 +146,7 @@
     selectedAmenities = [];
     selectedFacilities = [];
     reservationRequired = false;
+    cubApproved = false;
     statusFilter = "";
     goto("/camping");
     isDrawerOpen = false;
@@ -159,6 +164,7 @@
     selectedAmenities.length +
     selectedFacilities.length +
     (reservationRequired ? 1 : 0) +
+    (cubApproved ? 1 : 0) +
     (statusFilter ? 1 : 0);
 </script>
 
@@ -340,7 +346,9 @@
 
   <!-- Amenities Multi-Select Dropdown -->
   <div class="mb-3" bind:this={amenitiesDropdownEl}>
-    <label for="amenities-dropdown" class="block text-sm font-medium text-gray-700 mb-1.5">Amenities</label>
+    <label for="amenities-dropdown" class="block text-sm font-medium text-gray-700 mb-1.5"
+      >Amenities</label
+    >
     <button
       id="amenities-dropdown"
       type="button"
@@ -408,7 +416,9 @@
 
   <!-- Facilities Multi-Select Dropdown -->
   <div class="mb-3" bind:this={facilitiesDropdownEl}>
-    <label for="facilities-dropdown" class="block text-sm font-medium text-gray-700 mb-1.5">Facilities</label>
+    <label for="facilities-dropdown" class="block text-sm font-medium text-gray-700 mb-1.5"
+      >Facilities</label
+    >
     <button
       id="facilities-dropdown"
       type="button"
@@ -472,6 +482,19 @@
         </div>
       </div>
     {/if}
+  </div>
+
+  <!-- Cub Scout approval -->
+  <div class="mb-4">
+    <label class="flex items-center gap-2 cursor-pointer">
+      <input
+        type="checkbox"
+        bind:checked={cubApproved}
+        on:change={handleFilterChange}
+        class="w-4 h-4 text-emerald-600 border-gray-300 rounded focus:ring-emerald-500"
+      />
+      <span class="text-sm font-medium text-gray-700">Approved for Cub Scout camping</span>
+    </label>
   </div>
 
   <!-- Reservation Required Checkbox -->

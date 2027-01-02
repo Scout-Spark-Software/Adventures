@@ -188,6 +188,7 @@ PUT               /api/users/[id]/role            - Admin role assignment
 /backpacking/[slug]    - Backpacking detail
 /backpacking/[slug]/edit - Edit backpacking trip (creator or admin)
 /favorites             - User's saved favorites
+/trip-sheet/[type]/[slug] - Printable outing plan (type: hikes, camping, backpacking)
 /submit                - Submit new hike, camping site, or backpacking trip
 /essentials            - Static "Six Essentials" scout gear guide
 /admin                 - Admin dashboard

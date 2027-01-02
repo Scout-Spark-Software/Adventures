@@ -19,6 +19,7 @@ export const load: PageServerLoad = async ({ fetch, url, locals }) => {
     "amenities",
     "facilities",
     "reservationRequired",
+    "cubApproved",
   ];
 
   filterParams.forEach((param) => {

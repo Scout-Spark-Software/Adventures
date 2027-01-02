@@ -7,12 +7,14 @@
   import FavoriteButton from "$lib/components/FavoriteButton.svelte";
   import LogCompletionButton from "$lib/components/LogCompletionButton.svelte";
   import ShareButton from "$lib/components/ShareButton.svelte";
+  import TripSheetLink from "$lib/components/TripSheetLink.svelte";
   import ModerationBadge from "$lib/components/ModerationBadge.svelte";
   import Badge from "$lib/components/Badge.svelte";
   import Card from "$lib/components/Card.svelte";
   import Tabs from "$lib/components/Tabs.svelte";
   import NotesSection from "$lib/components/NotesSection.svelte";
   import DescriptionSection from "$lib/components/detail-pages/DescriptionSection.svelte";
+  import ProgramLevels from "$lib/components/ProgramLevels.svelte";
   import HikeFeatures from "$lib/components/hikes/HikeFeatures.svelte";
   import EditButton from "$lib/components/EditButton.svelte";
   import LocationMap from "$lib/components/LocationMap.svelte";
@@ -344,6 +346,7 @@
         <ChevronLeft size={24} class="text-indigo-600" />
       </a>
       <div class="flex items-center gap-2">
+        <TripSheetLink href="/trip-sheet/hikes/{data.hike.slug}" />
         <ShareButton title={data.hike.name} description={data.hike.description ?? ""} />
         <FavoriteButton hikeId={data.hike.id} userId={data.userId} />
         <LogCompletionButton
@@ -474,6 +477,8 @@
       <!-- DETAILS TAB -->
       {#if activeTab === "details"}
         <div class="space-y-6">
+          <ProgramLevels kind="hike" listing={data.hike} />
+
           <!-- About -->
           <DescriptionSection description={data.hike.description} title="About This Trail" />
 

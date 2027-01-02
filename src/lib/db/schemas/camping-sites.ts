@@ -35,6 +35,8 @@ export const campingSites = pgTable("camping_sites", {
   petPolicy: petPolicyEnum("pet_policy").notNull(),
   reservationRequired: boolean("reservation_required").default(false),
   siteType: siteTypeEnum("site_type").notNull(),
+  // Set by an admin only: a council has approved this location for Cub Scout camping.
+  cubCampingApproved: boolean("cub_camping_approved").default(false).notNull(),
   firePolicy: firePolicyEnum("fire_policy").notNull(),
   slug: text("slug").unique().notNull(),
   searchVector: tsvector("search_vector"),

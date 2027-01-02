@@ -45,7 +45,10 @@ beforeAll(async () => {
     ${tables
       .map(
         ([name]) =>
-          `CREATE TABLE ${name} (id uuid PRIMARY KEY, address_id uuid, updated_at timestamp);`
+          `CREATE TABLE ${name} (
+             id uuid PRIMARY KEY, address_id uuid, updated_at timestamp,
+             cub_camping_approved boolean DEFAULT false NOT NULL
+           );`
       )
       .join("\n")}
   `);
@@ -69,13 +72,14 @@ describe.each(tables)("saving a location for %s", (name, table) => {
     await holder.pg.exec(`
       TRUNCATE addresses, ${name};
       INSERT INTO addresses (id, city) VALUES ('${OLD}', 'old'), ('${MOVED}', 'moved');
-      INSERT INTO ${name} VALUES ('${LISTING}', '${OLD}', NULL);
+      INSERT INTO ${name} VALUES ('${LISTING}', '${OLD}', NULL, true);
     `);
   });
 
-  it("updates the listing's address", async () => {
+  it("moves the listing to a new address, leaving the old one for others sharing it", async () => {
     expect(await saveListingLocation(table, LISTING, OLD, { city: "new" })).toBe(true);
-    expect(await cities()).toEqual(["moved", "new"]);
+    expect(await cities()).toEqual(["moved", "new", "old"]);
+    expect([OLD, MOVED]).not.toContain(await addressOf());
   });
 
   it("changes nothing if the listing was moved to another address meanwhile", async () => {
@@ -95,5 +99,15 @@ describe.each(tables)("saving a location for %s", (name, table) => {
   it("leaves no stray address if one was added meanwhile", async () => {
     expect(await saveListingLocation(table, LISTING, null, { city: "new" })).toBe(false);
     expect(await cities()).toEqual(["moved", "old"]);
+  });
+
+  it.runIf(name === "camping_sites")("drops Cub approval only when the move saves", async () => {
+    const approved = async () =>
+      (await holder.pg.query<{ ok: boolean }>(`SELECT cub_camping_approved AS ok FROM ${name}`))
+        .rows[0].ok;
+    await saveListingLocation(table, LISTING, MOVED, { city: "new" });
+    expect(await approved()).toBe(true);
+    await saveListingLocation(table, LISTING, OLD, { city: "new" });
+    expect(await approved()).toBe(false);
   });
 });

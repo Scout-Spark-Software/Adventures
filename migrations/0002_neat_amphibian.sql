@@ -1,0 +1,1 @@
+ALTER TABLE "camping_sites" ADD COLUMN "cub_camping_approved" boolean DEFAULT false NOT NULL;

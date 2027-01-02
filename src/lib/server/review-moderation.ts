@@ -144,8 +144,11 @@ export async function reviewAlteration(id: string, status: ReviewStatus, reviewe
           RETURNING id
         ),
       `;
+      // A moved campsite loses its Cub Scout approval, which was given for the old place.
+      const unapprove =
+        target.type === "camping_site" ? sql`, cub_camping_approved = false` : sql``;
       appliedCte = sql`
-        UPDATE ${tables[target.type]} SET address_id = new_address.id, updated_at = now()
+        UPDATE ${tables[target.type]} SET address_id = new_address.id, updated_at = now()${unapprove}
         FROM new_address WHERE ${tables[target.type]}.id IN (SELECT id FROM locked_listing)
         RETURNING ${tables[target.type]}.id
       `;
