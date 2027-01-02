@@ -8,7 +8,8 @@ import {
   councils,
   tripCompletions,
 } from "$lib/db/schemas";
-import { eq, sql, and } from "drizzle-orm";
+import { eq, sql, and, isNull } from "drizzle-orm";
+import { isValidUuid } from "$lib/utils/uuid";
 import { requireAuth } from "$lib/auth/middleware";
 import { canViewEntity } from "$lib/auth/helpers";
 import { deleteFile } from "$lib/storage/blob";
@@ -188,6 +189,18 @@ export const PUT: RequestHandler = async (event) => {
     updateData.cubCampingApproved = body.cubCampingApproved;
   }
 
+  // Approval is for one place. The admin says which one they saw, and it is refused if the site
+  // has moved since. Removing approval needs no such check.
+  let samePlace;
+  if (body.cubCampingApproved === true) {
+    if (body.addressId !== null && !isValidUuid(body.addressId)) {
+      throw error(400, "addressId of the approved location is required");
+    }
+    samePlace = body.addressId
+      ? eq(campingSites.addressId, body.addressId)
+      : isNull(campingSites.addressId);
+  }
+
   let slug = campingSite.slug;
   if (body.name && body.name !== campingSite.name) {
     slug = await generateUniqueSlug(body.name, "camping_site", campingSite.id);
@@ -199,7 +212,7 @@ export const PUT: RequestHandler = async (event) => {
     .set(updateData)
     .where(
       user.role === "admin"
-        ? eq(campingSites.id, campingSite.id)
+        ? and(eq(campingSites.id, campingSite.id), samePlace)
         : and(
             eq(campingSites.id, campingSite.id),
             eq(campingSites.createdBy, user.id),
@@ -209,7 +222,12 @@ export const PUT: RequestHandler = async (event) => {
     .returning();
 
   if (!updatedCampingSite)
-    throw error(409, "Listing changed; submit a moderated alteration instead");
+    throw error(
+      409,
+      samePlace
+        ? "The location has changed. Reload the page and check it again."
+        : "Listing changed; submit a moderated alteration instead"
+    );
   return json(updatedCampingSite);
 };
 
