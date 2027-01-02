@@ -70,7 +70,6 @@
     content="Browse scout camping sites by amenities, facilities, pet policy, and location. Find the perfect campsite for your next adventure."
   />
   <meta property="og:type" content="website" />
-  <meta name="twitter:card" content="summary" />
 </svelte:head>
 
 <div class="min-h-screen bg-stone-100">

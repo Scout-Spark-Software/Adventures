@@ -14,6 +14,7 @@
     BookOpen,
     Menu,
     X,
+    Navigation,
   } from "lucide-svelte";
 
   export let user: {
@@ -72,6 +73,7 @@
     { href: "/hikes", label: "Hikes", icon: MountainIcon, activeColor: "emerald" },
     { href: "/camping", label: "Camping Sites", icon: Tent, activeColor: "blue" },
     { href: "/backpacking", label: "Backpacking", icon: Backpack, activeColor: "amber" },
+    { href: "/nearby", label: "Nearby", icon: Navigation, activeColor: "emerald" },
     { href: "/blog", label: "Blog", icon: BookOpen, activeColor: "indigo" },
   ];
 

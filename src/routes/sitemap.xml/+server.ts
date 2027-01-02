@@ -12,6 +12,8 @@ const STATIC_PAGES = [
   { url: "/backpacking", priority: "0.9", changefreq: "daily" },
   { url: "/blog", priority: "0.8", changefreq: "weekly" },
   { url: "/essentials", priority: "0.6", changefreq: "monthly" },
+  { url: "/nearby", priority: "0.7", changefreq: "weekly" },
+  { url: "/about", priority: "0.5", changefreq: "monthly" },
 ];
 
 export const GET: RequestHandler = async () => {
