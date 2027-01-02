@@ -52,7 +52,9 @@
     : [];
   let reservationRequired = currentFilters.reservationRequired === "true";
   let statusFilter = currentFilters.status || "";
-  let cubApproved = currentFilters.cubApproved === "true";
+  // Reactive so Back and Forward, which reuse this component, update the checkbox.
+  let cubApproved = false;
+  $: cubApproved = currentFilters.cubApproved === "true";
 
   // Mobile drawer state
   let isDrawerOpen = false;
