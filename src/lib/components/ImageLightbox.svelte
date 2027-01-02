@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PhotoCredit from "$lib/components/PhotoCredit.svelte";
+  import { photoCredit } from "$lib/photo-credit";
   import { createEventDispatcher, onMount, onDestroy } from "svelte";
   import { ChevronLeft, ChevronRight, X, Trash2, Flag, Star } from "lucide-svelte";
 
@@ -8,6 +10,10 @@
     fileName: string;
     uploadedBy: string;
     isBanner?: boolean;
+    creditAuthor?: string | null;
+    creditSourceUrl?: string | null;
+    creditLicense?: string | null;
+    creditLicenseUrl?: string | null;
   }>;
   export let initialIndex: number = 0;
   export let isAdmin: boolean = false;
@@ -244,6 +250,10 @@
   <div
     class="absolute bottom-0 left-0 right-0 px-4 py-3 bg-gradient-to-t from-black/60 to-transparent text-center"
   >
-    <p class="text-sm text-white/60 truncate">{image.fileName}</p>
+    {#if photoCredit(image)}
+      <p class="text-white/80"><PhotoCredit credit={photoCredit(image)} /></p>
+    {:else}
+      <p class="text-sm text-white/60 truncate">{image.fileName}</p>
+    {/if}
   </div>
 </div>

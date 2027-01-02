@@ -39,6 +39,8 @@
   import ReviewsTab from "$lib/components/ratings/ReviewsTab.svelte";
   import FileUpload from "$lib/components/FileUpload.svelte";
   import ImageLightbox from "$lib/components/ImageLightbox.svelte";
+  import PhotoCredit from "$lib/components/PhotoCredit.svelte";
+  import { photoCredit } from "$lib/photo-credit";
   import { Flag, X, Trash2, Shield } from "lucide-svelte";
 
   export let data: PageData;
@@ -58,6 +60,10 @@
     fileName: string;
     fileType: string;
     isBanner?: boolean;
+    creditAuthor?: string | null;
+    creditSourceUrl?: string | null;
+    creditLicense?: string | null;
+    creditLicenseUrl?: string | null;
     uploadedBy: string;
   }[] = [];
   let filesLoaded = false;
@@ -79,6 +85,9 @@
         null)
       : null;
   $: heroImageUrl = liveHeroUrl ?? data.hike.bannerImageUrl ?? null;
+  $: heroCredit = liveHeroUrl
+    ? photoCredit(files.find((f) => f.isBanner) ?? files.find((f) => f.fileType === "image"))
+    : data.hike.bannerCredit;
 
   $: imageFiles = files.filter((f) => f.fileType === "image");
   $: nonImageFiles = files.filter((f) => f.fileType !== "image");
@@ -289,10 +298,6 @@
     <meta property="og:image" content={data.hike.bannerImageUrl} />
     <meta name="twitter:image" content={data.hike.bannerImageUrl} />
   {/if}
-  <meta
-    name="twitter:card"
-    content={data.hike.bannerImageUrl ? "summary_large_image" : "summary"}
-  />
   {#if data.address?.latitude && data.address?.longitude}
     <meta name="geo.position" content="{data.address.latitude};{data.address.longitude}" />
     <meta name="ICBM" content="{data.address.latitude}, {data.address.longitude}" />
@@ -404,6 +409,11 @@
         <img src={heroImageUrl} alt={data.hike.name} class="relative w-full h-80 object-cover" />
       {:else}
         <div class="w-full h-80"></div>
+      {/if}
+      {#if heroImageUrl && heroCredit}
+        <div class="absolute top-2 right-2 z-10 rounded bg-black/60 px-2 py-1 text-white">
+          <PhotoCredit credit={heroCredit} />
+        </div>
       {/if}
       <div
         class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent flex flex-col justify-end p-6 text-white"

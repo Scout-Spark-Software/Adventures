@@ -32,9 +32,6 @@
   {/if}
   {#if post.coverImageUrl}
     <meta property="og:image" content={post.coverImageUrl} />
-    <meta name="twitter:card" content="summary_large_image" />
-  {:else}
-    <meta name="twitter:card" content="summary" />
   {/if}
 </svelte:head>
 

@@ -95,6 +95,15 @@
               <span class="group-hover:text-orange-300 transition-colors">Scout Essentials</span>
             </a>
           </li>
+          <li>
+            <a
+              href="/nearby"
+              class="group inline-flex items-center gap-2 text-sm font-medium transition-colors"
+              style="color: rgba(245,240,232,0.6);"
+            >
+              <span class="group-hover:text-emerald-300 transition-colors">Near you</span>
+            </a>
+          </li>
         </ul>
       </div>
 
@@ -180,6 +189,15 @@
           Legal
         </h3>
         <ul class="space-y-3">
+          <li>
+            <a
+              href="/about"
+              class="group inline-flex items-center gap-2 text-sm font-medium transition-colors"
+              style="color: rgba(245,240,232,0.6);"
+            >
+              <span class="group-hover:text-emerald-300 transition-colors">About</span>
+            </a>
+          </li>
           <li>
             <a
               href="/privacy"

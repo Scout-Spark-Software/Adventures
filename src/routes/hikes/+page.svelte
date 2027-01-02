@@ -71,7 +71,6 @@
     content="Browse scout hiking trails by difficulty, distance, trail type, and location. Find your next outdoor adventure."
   />
   <meta property="og:type" content="website" />
-  <meta name="twitter:card" content="summary" />
 </svelte:head>
 
 <div class="min-h-screen bg-stone-100">

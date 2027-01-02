@@ -12,6 +12,10 @@ export const files = pgTable("files", {
   mimeType: text("mime_type"),
   uploadedBy: text("uploaded_by").notNull(),
   isBanner: boolean("is_banner").default(false).notNull(),
+  creditAuthor: text("credit_author"),
+  creditSourceUrl: text("credit_source_url"),
+  creditLicense: text("credit_license"),
+  creditLicenseUrl: text("credit_license_url"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

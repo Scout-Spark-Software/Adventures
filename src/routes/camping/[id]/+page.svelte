@@ -42,6 +42,8 @@
   import { SITE_TYPE_LABELS } from "$lib/db/schemas/enums";
   import FileUpload from "$lib/components/FileUpload.svelte";
   import ImageLightbox from "$lib/components/ImageLightbox.svelte";
+  import PhotoCredit from "$lib/components/PhotoCredit.svelte";
+  import { photoCredit } from "$lib/photo-credit";
 
   export let data: PageData;
 
@@ -63,6 +65,10 @@
     fileType: string;
     mimeType?: string;
     isBanner?: boolean;
+    creditAuthor?: string | null;
+    creditSourceUrl?: string | null;
+    creditLicense?: string | null;
+    creditLicenseUrl?: string | null;
     uploadedBy: string;
   }[] = [];
   let filesLoaded = false;
@@ -86,6 +92,9 @@
       ? ((campingImageFiles.find((f) => f.isBanner) ?? campingImageFiles[0])?.fileUrl ?? null)
       : null;
   $: heroImageUrl = liveHeroUrl ?? data.campingSite.bannerImageUrl ?? null;
+  $: heroCredit = liveHeroUrl
+    ? photoCredit(campingImageFiles.find((f) => f.isBanner) ?? campingImageFiles[0])
+    : data.campingSite.bannerCredit;
 
   // Handle URL hash navigation
   // Update URL when tab changes
@@ -326,10 +335,6 @@
     <meta property="og:image" content={data.campingSite.bannerImageUrl} />
     <meta name="twitter:image" content={data.campingSite.bannerImageUrl} />
   {/if}
-  <meta
-    name="twitter:card"
-    content={data.campingSite.bannerImageUrl ? "summary_large_image" : "summary"}
-  />
   {#if data.address?.latitude && data.address?.longitude}
     <meta name="geo.position" content="{data.address.latitude};{data.address.longitude}" />
     <meta name="ICBM" content="{data.address.latitude}, {data.address.longitude}" />
@@ -443,6 +448,11 @@
         />
       {:else}
         <div class="w-full h-80"></div>
+      {/if}
+      {#if heroImageUrl && heroCredit}
+        <div class="absolute top-2 right-2 z-10 rounded bg-black/60 px-2 py-1 text-white">
+          <PhotoCredit credit={heroCredit} />
+        </div>
       {/if}
       <div
         class="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent flex flex-col justify-end p-6 text-white"

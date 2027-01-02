@@ -1,3 +1,4 @@
+import type { PhotoCredit } from "$lib/photo-credit";
 import { json, error } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 import { db } from "$lib/db";
@@ -81,6 +82,23 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         ORDER BY is_banner DESC, created_at ASC
         LIMIT 1
       )`.as("banner_image_url"),
+      bannerCredit: sql<PhotoCredit | null>`(
+        SELECT CASE
+          WHEN COALESCE(credit_author, credit_source_url, credit_license) IS NULL THEN NULL
+          ELSE json_build_object(
+            'author', credit_author,
+            'sourceUrl', credit_source_url,
+            'license', credit_license,
+            'licenseUrl', credit_license_url
+          )
+        END
+        FROM files
+        WHERE entity_id = ${backpacking.id}
+          AND entity_type = 'backpacking'
+          AND file_type = 'image'
+        ORDER BY is_banner DESC, created_at ASC
+        LIMIT 1
+      )`.as("banner_credit"),
     })
     .from(backpacking)
     .leftJoin(addresses, eq(backpacking.addressId, addresses.id))

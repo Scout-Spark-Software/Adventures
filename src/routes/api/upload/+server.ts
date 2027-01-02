@@ -5,6 +5,7 @@ import { uploadFile } from "$lib/storage/blob";
 import { sanitizeFilename } from "$lib/security";
 import { isValidUuid } from "$lib/utils/uuid";
 import { db } from "$lib/db";
+import { parsePhotoCredit } from "$lib/photo-credit";
 import { files, hikes, campingSites, backpacking } from "$lib/db/schemas";
 import { eq, and, count } from "drizzle-orm";
 
@@ -84,6 +85,9 @@ export const POST: RequestHandler = async (event) => {
     fileType === "image" &&
     (user.role === "admin" || entityExists.createdBy === user.id);
 
+  // Only an admin records a credit, because it puts links on a public page.
+  const credit = user.role === "admin" && fileType === "image" ? parsePhotoCredit(formData) : {};
+
   // Generate unique path (sanitize filename to prevent path traversal)
   const timestamp = Date.now();
   const safeName = sanitizeFilename(file.name);
@@ -119,6 +123,7 @@ export const POST: RequestHandler = async (event) => {
       mimeType: file.type,
       uploadedBy: user.id,
       isBanner,
+      ...credit,
     })
     .returning();
 
